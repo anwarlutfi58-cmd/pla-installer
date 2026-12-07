@@ -1,11 +1,22 @@
 # Status Build — PLA Installer
 
-## Status: 🔴 MERAH (lokal) — build di GitHub Actions yang menentukan hijau
+## Status: 🟢 HIJAU — Lolos, siap diunduh
 
-> **Jangan laporkan proyek ini sebagai "siap diunduh" sebelum ada build
-> HIJAU yang terverifikasi** — baik dari GitHub Actions (tab Actions repo,
-> file `app-debug.apk` sebagai artifact) maupun dari build lokal.
-> Kode sudah lengkap dan sudah di-push ke GitHub.
+> **Aplikasi sudah siap diunduh.** Build HIJAU terverifikasi dari GitHub
+> Actions (robot GitHub yang membungkus aplikasi — bukan komputer penulis
+> kode).
+
+- **Tanggal hijau:** 2026-12-08 (run selesai 2026-12-07T23:10:46Z)
+- **Run GitHub Actions:** Android CI, run 47941270690,
+  commit `8bb52e4d8de0f458b297705bfa34816f63f0b49c`, cabang `main`,
+  kesimpulan `success` — semua langkah berhasil, termasuk
+  "Build APK debug" dan "Unggah APK debug".
+- **Artifact:** `app-debug` (id 16113482941), ukuran 9.097.402 byte
+  (arsip zip berisi `app-debug.apk`), dibuat 2026-12-07T23:10:38Z,
+  kedaluwarsa 2027-03-07. Unduh dari tab **Actions** repo
+  `anwarlutfi58-cmd/pla-installer`, run di atas, bagian Artifacts.
+- **Perintah build di workflow:** `./gradlew assembleDebug`
+  (Gradle 8.7, JDK 17, Android SDK 34).
 
 ## Yang sudah lengkap (bukan kerangka)
 
@@ -42,7 +53,32 @@ maupun `.xml`, dan semua file Kotlin seimbang kurungnya.
   `app-debug.apk` sebagai artifact. Inilah yang membungkus aplikasi —
   bukan komputer penulis kode.
 
-## Yang gagal (merah) — dan penyebabnya (build lokal di VM ini)
+## Riwayat merah yang sudah diperbaiki (untuk arsip)
+
+Tiga kegagalan run GitHub Actions sebelum hijau, semuanya sudah diperbaiki
+di kode/workflow:
+
+1. **Run 47939498732 (commit `0dafc01`):** langkah "Siapkan Android SDK"
+   gagal — `android-actions/setup-android@v3` memakai paket default
+   `tools` yang sudah tidak ada di repositori Android SDK
+   (`sdkmanager` keluar kode 1: "Failed to find package 'tools'").
+   Diperbaiki dengan mengganti langkah itu dengan `sdkmanager` eksplisit
+   (`platform-tools`, `platforms;android-34`, `build-tools;34.0.0`)
+   memakai SDK yang sudah terpasang di runner.
+2. **Run 47940201572 (commit `77add7b`):** build gagal — plugin
+   `org.jetbrains.kotlin.plugin.compose` versi `1.9.24` tidak ditemukan.
+   Plugin itu baru diterbitkan sejak Kotlin 2.0; untuk Kotlin 1.9.24
+   tidak ada. Diperbaiki dengan menghapus deklarasi plugin itu dari
+   `build.gradle.kts` dan `app/build.gradle.kts`, dan memakai
+   `composeOptions.kotlinCompilerExtensionVersion = "1.5.14"` (cara
+   yang berlaku untuk Kotlin 1.9.x).
+3. **Run 47940660402 (commit `69079b7`):** build gagal — AGP 8.5.2 butuh
+   Gradle minimal 8.7, sedangkan wrapper masih Gradle 8.5
+   ("Minimum supported Gradle version is 8.7").
+   Diperbaiki dengan menaikkan wrapper ke Gradle 8.7
+   (`gradle-wrapper.properties`).
+
+## Catatan: build lokal di VM ini tetap merah (bukan kode)
 
 Perintah `./gradlew assembleDebug` (dan `gradle assembleDebug`) gagal di VM
 ini dengan error:
@@ -68,21 +104,13 @@ percobaan ulang — termasuk di sesi baru — tetap gagal dengan pola yang
 sama. Kemungkinan perubahan izin itu butuh waktu / sesi VM yang
 benar-benar baru agar berlaku penuh.
 
-## Yang harus dilakukan supaya hijau
+## Cara mengunduh APK (sudah hijau)
 
-**Jalur utama (tanpa perlu mengubah apa pun lagi di komputer ini):**
-buka tab **Actions** di repo GitHub `anwarlutfi58-cmd/pla-installer`,
-lihat hasil run workflow **Android CI** dari push terakhir. Bila run itu
-hijau, unduh artifact **`app-debug`** — di dalamnya ada
-`app-debug.apk` yang siap dicoba di perangkat Android (min. Android 8.0).
+Buka tab **Actions** di repo GitHub `anwarlutfi58-cmd/pla-installer`,
+pilih run **Android CI** 47941270690 (commit `8bb52e4`), unduh artifact
+**`app-debug`** — di dalamnya ada `app-debug.apk` yang siap dicoba di
+perangkat Android (min. Android 8.0).
 
 **Alternatif:** build di mesin normal (PC/laptop, atau Android Studio) —
 di sana `./gradlew assembleDebug` tidak terhalang sandbox seperti di sini.
 APK hasil build ada di `app/build/outputs/apk/debug/app-debug.apk`.
-
-## Setelah build berhasil
-
-- Ubah status di file ini menjadi 🟢 **HIJAU — Lolos, siap diunduh**,
-  cantumkan tanggal, ukuran APK, dan dari mana build hijau itu berasal
-  (GitHub Actions run / build lokal).
-- Baru setelah itu laporkan bahwa aplikasi sudah siap diunduh.
