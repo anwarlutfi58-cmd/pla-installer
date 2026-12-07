@@ -88,13 +88,26 @@ Untuk release (tanpa signing, perlu konfigurasi keystore sendiri):
 ./gradlew assembleRelease
 ```
 
+### Build otomatis oleh robot GitHub (tanpa perlu build di komputer sendiri)
+
+Setiap push ke cabang `main` menjalankan workflow **Android CI**
+(`.github/workflows/android.yml`): robot GitHub menyiapkan JDK 17 +
+Android SDK, menjalankan `./gradlew assembleDebug`, lalu mengunggah
+`app-debug.apk` sebagai artifact bernama **app-debug**. Caranya:
+
+1. Buka repo di GitHub → tab **Actions** → pilih run **Android CI**
+   terbaru → bila hijau, unduh artifact **app-debug**.
+2. Di dalam artifact ada `app-debug.apk`, siap dipasang di perangkat
+   Android (min. Android 8.0 / API 26).
+
 > **Catatan status build:** lihat `BUILD_STATUS.md` untuk status build
 > terakhir (🟢 hijau = sudah lolos dan siap diunduh, 🔴 merah = belum lolos
 > dan harus diperbaiki dulu). Di lingkungan yang memblokir koneksi TCP
 > mentah (mis. sandbox dengan `other_tcp = Deny`), build Gradle tidak bisa
 > berjalan karena daemon Gradle berkomunikasi lewat TCP loopback — ubah dulu
 > izin tersebut (Muse settings → Permissions → Direct network protocols →
-> `other_tcp` ke `Ask`), atau build di PC/laptop biasa.
+> `other_tcp` ke `Ask`), atau biarkan robot GitHub yang membungkusnya
+> lewat workflow di atas.
 
 ## Cara pakai
 
@@ -146,6 +159,7 @@ dipakai untuk jalur fallback instalasi via Intent.
 
 ```
 pla-installer/
+├── .github/workflows/android.yml   # Robot GitHub: build APK tiap push ke main
 ├── settings.gradle.kts, build.gradle.kts, gradle.properties
 ├── gradle/wrapper/gradle-wrapper.properties
 ├── gradlew, gradlew.bat
@@ -155,8 +169,11 @@ pla-installer/
     ├── proguard-rules.pro
     └── src/main/
         ├── AndroidManifest.xml
-        ├── res/xml/file_paths.xml
-        ├── res/values/themes.xml
+        ├── res/
+        │   ├── drawable/ic_launcher_foreground.xml
+        │   ├── mipmap-anydpi-v26/ic_launcher.xml, ic_launcher_round.xml
+        │   ├── values/themes.xml, values/colors.xml
+        │   └── xml/file_paths.xml
         └── java/id/pla/installer/
             ├── MainActivity.kt            # Compose: Beranda, Hasil, Riwayat
             ├── model/Models.kt            # SecurityReport, HistoryEntry, RiskLevel

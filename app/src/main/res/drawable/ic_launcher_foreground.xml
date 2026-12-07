@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Ikon launcher PLA Installer: panah unduh putih (foreground adaptive icon).
+  Latar hijau diatur di res/values/colors.xml (ic_launcher_background).
+  Area aman adaptive icon adalah 66dp di tengah dari 108dp; gambar ini
+  berada di rentang 30-82dp sehingga tidak terpotong oleh masker sistem.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Panah unduh -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,20 L54,58 M40,46 L54,60 L68,46" />
+    <!-- Baki / wadah unduhan -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M30,68 L30,82 L78,82 L78,68" />
+</vector>
