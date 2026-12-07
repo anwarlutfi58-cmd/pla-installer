@@ -5,6 +5,12 @@
 #   3. Mengunggah app-debug.apk sebagai artifact (bisa diunduh dari tab Actions)
 # Status hijau/merah terlihat di tab Actions repo dan pada badge di README.
 # Tidak ada proses build yang dijalankan di komputer penulis kode.
+#
+# Catatan: langkah setup-android@v3 DITARIK karena gagal — paket default-nya
+# ("tools") sudah tidak ada lagi di repositori Android SDK, sehingga
+# sdkmanager keluar dengan kode 1 ("Failed to find package 'tools'").
+# Sebagai gantinya dipakai SDK yang sudah terpasang di runner ubuntu-latest
+# dan paket yang dibutuhkan dipasang eksplisit dengan sdkmanager.
 
 name: Android CI
 
@@ -21,16 +27,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout kode
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Siapkan JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Siapkan Android SDK
-        uses: android-actions/setup-android@v3
+        run: |
+          SDKMANAGER="${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER=$(ls "${ANDROID_SDK_ROOT}"/cmdline-tools/*/bin/sdkmanager | head -n 1)
+          fi
+          echo "Memakai sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Siapkan Gradle (cache)
         uses: gradle/actions/setup-gradle@v3
