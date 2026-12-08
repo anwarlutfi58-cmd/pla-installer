@@ -18,6 +18,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Sambungan ADB (tanpa Shizuku): penemuan mDNS layanan Debugging Nirkabel. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Diberikan ke diri sendiri satu kali lewat sambungan ADB yang
+         sudah berpasangan (pm grant); dipakai hanya untuk menyalakan
+         lagi Debugging Nirkabel sesudah HP dinyalakan ulang. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <application
         android:allowBackup="true"
@@ -51,6 +61,20 @@
                 <action android:name="id.pla.installer.INSTALL_STATUS" />
             </intent-filter>
         </receiver>
+
+        <!-- Sambungan ADB: penerima kode 6 angka dari kolom notifikasi,
+             dan layanan latar depan singkat yang memasangkan. -->
+        <receiver
+            android:name=".adb.AdbPairingCodeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="id.pla.installer.ADB_PAIRING_CODE" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name=".adb.AdbPairingService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- FileProvider untuk fallback instalasi via Intent ACTION_VIEW. -->
         <provider

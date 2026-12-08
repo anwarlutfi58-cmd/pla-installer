@@ -45,10 +45,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
+import id.pla.installer.adb.AdbPairingNotifier
+import id.pla.installer.adb.AdbPairingService
+import id.pla.installer.adb.AdbPairingWorker
+import id.pla.installer.adb.AdbStatus
+import id.pla.installer.adb.InstallerAdb
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -69,7 +77,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class Screen { HOME, REPORT, HISTORY, INSTALLED }
+private enum class Screen { HOME, REPORT, HISTORY, INSTALLED, ADB }
 
 class MainActivity : ComponentActivity() {
 
@@ -97,6 +105,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        InstallerAdb.init(applicationContext)
         ContextCompat.registerReceiver(
             this, statusReceiver,
             IntentFilter(PackageInstallerHelper.ACTION_STATUS),
@@ -130,6 +139,17 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
     var selectedInstalledApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
     var isLoadingInstalled by remember { mutableStateOf(false) }
     var installedError by remember { mutableStateOf<String?>(null) }
+    // Sambungan ADB (tanpa Shizuku).
+    var adbStatus by remember { mutableStateOf(InstallerAdb.status()) }
+    var adbBusy by remember { mutableStateOf(false) }
+    var adbMessage by remember { mutableStateOf<String?>(null) }
+    var pairCode by remember { mutableStateOf("") }
+    var installUsedAdb by remember { mutableStateOf(false) }
+
+    // Muat ulang status ADB (murah, aman dari benang UI).
+    val refreshAdb: () -> Unit = {
+        adbStatus = InstallerAdb.status()
+    }
 
     // Muat daftar aplikasi terinstal di thread latar, lalu tampilkan layar Aplikasi Terinstal.
     val loadInstalledApps: () -> Unit = {
@@ -170,10 +190,30 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
                         packageName = r.packageName, appName = r.appName,
                         versionName = r.versionName, sha256 = r.sha256,
                         riskLevel = r.riskLevel.label, riskScore = r.riskScore,
-                        timestampMillis = System.currentTimeMillis(), result = result
+                        timestampMillis = System.currentTimeMillis(), result = result,
+                        installMethod = if (installUsedAdb) "ADB" else "Biasa"
                     )
                 )
                 history = historyStore.load()
+                // Bila instalasi memakai jalur ADB dan berhasil, periksa
+                // sumber instalasi paket itu lewat shell ADB di benang latar.
+                if (result == "TERINSTAL" && installUsedAdb) {
+                    val pkg = r.packageName
+                    Thread {
+                        try {
+                            val checked = InstallerAdb.installerNameViaShell(pkg)
+                            val note = if (checked != null) {
+                                "Sumber menurut shell ADB: $checked."
+                            } else {
+                                "Sumber lewat shell ADB tidak terbaca."
+                            }
+                            (context as? ComponentActivity)?.runOnUiThread {
+                                installMessage = (installMessage ?: "") + "\n" + note
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }.start()
+                }
             }
         }
     }
@@ -243,7 +283,8 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
                         } else true,
                         onPick = { pickApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
                         onHistory = { history = historyStore.load(); screen = Screen.HISTORY },
-                        onInstalled = { loadInstalledApps() }
+                        onInstalled = { loadInstalledApps() },
+                        onAdb = { refreshAdb(); screen = Screen.ADB }
                     )
                     Screen.REPORT -> report?.let { rep ->
                         ReportScreen(
@@ -263,6 +304,8 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
                                     return@ReportScreen
                                 }
                                 installMessage = "Memulai instalasi… ikuti layar persetujuan sistem."
+                                // Catat apakah ADB tersambung saat instalasi dimulai.
+                                installUsedAdb = InstallerAdb.connected() && InstallerAdb.paired()
                                 try {
                                     installer.installWithSession(file)
                                 } catch (e: Exception) {
@@ -300,6 +343,120 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
                             }
                         }
                     )
+                    Screen.ADB -> AdbScreen(
+                        status = adbStatus,
+                        isBusy = adbBusy,
+                        message = adbMessage,
+                        pairCode = pairCode,
+                        onPairCodeChange = { pairCode = it.filter { c -> c.isDigit() }.take(6) },
+                        onBack = { screen = Screen.HOME },
+                        onRefresh = { refreshAdb() },
+                        onOpenWirelessSettings = { openWirelessDebugSettings(context) },
+                        onEnableWireless = {
+                            adbBusy = true
+                            adbMessage = null
+                            Thread {
+                                val ok = InstallerAdb.enableWirelessDebug()
+                                (context as? ComponentActivity)?.runOnUiThread {
+                                    adbBusy = false
+                                    adbMessage = if (ok) {
+                                        "Debugging Nirkabel sudah dinyalakan."
+                                    } else {
+                                        "Tidak bisa menyalakan Debugging Nirkabel sendiri — " +
+                                            "izin WRITE_SECURE_SETTINGS belum diberikan. " +
+                                            "Nyalakan manual di Pengaturan, atau sambungkan ADB dulu " +
+                                            "lalu ketuk Beri Izin Secure."
+                                    }
+                                    refreshAdb()
+                                }
+                            }.start()
+                        },
+                        onShowCodeNotification = {
+                            AdbPairingNotifier.showCodeEntry(context)
+                            adbMessage = "Kolom kode sudah dipasang di notifikasi. " +
+                                "Buka layar kode di Debugging Nirkabel, lalu tarik tirai " +
+                                "notifikasi dan ketik kodenya di sana."
+                        },
+                        onPair = {
+                            if (pairCode.length != 6) {
+                                adbMessage = "Kodenya harus 6 angka persis seperti di jendela penyambungan."
+                            } else {
+                                adbBusy = true
+                                adbMessage = "Sedang memasangkan… jendela kode di Debugging Nirkabel " +
+                                    "harus tetap terbuka."
+                                val code = pairCode
+                                Thread {
+                                    val ok = AdbPairingWorker.run(context.applicationContext, code)
+                                    (context as? ComponentActivity)?.runOnUiThread {
+                                        adbBusy = false
+                                        adbMessage = if (ok) {
+                                            "ADB sudah berpasangan dan tersambung."
+                                        } else {
+                                            "Penyambungan belum berhasil. Periksa notifikasi " +
+                                                "untuk pesan dan kolom ketik ulang, atau pastikan " +
+                                                "jendela kode masih terbuka lalu coba lagi."
+                                        }
+                                        refreshAdb()
+                                    }
+                                }.start()
+                            }
+                        },
+                        onConnect = {
+                            adbBusy = true
+                            adbMessage = null
+                            Thread {
+                                val ok = InstallerAdb.ensure(15_000)
+                                (context as? ComponentActivity)?.runOnUiThread {
+                                    adbBusy = false
+                                    adbMessage = if (ok) {
+                                        "ADB tersambung."
+                                    } else {
+                                        "ADB belum tersambung (${InstallerAdb.lastError}). " +
+                                            "Pastikan sudah berpasangan dan Debugging Nirkabel menyala."
+                                    }
+                                    refreshAdb()
+                                }
+                            }.start()
+                        },
+                        onDisconnect = {
+                            InstallerAdb.disconnect()
+                            adbMessage = "Sambungan ADB diputuskan."
+                            refreshAdb()
+                        },
+                        onGrantSecure = {
+                            adbBusy = true
+                            adbMessage = null
+                            Thread {
+                                val ok = InstallerAdb.grantSecure()
+                                (context as? ComponentActivity)?.runOnUiThread {
+                                    adbBusy = false
+                                    adbMessage = if (ok) {
+                                        "Izin WRITE_SECURE_SETTINGS sudah diberikan."
+                                    } else {
+                                        "Izin belum bisa diberikan. Sambungkan ADB dulu " +
+                                            "(Sambungkan), lalu coba lagi."
+                                    }
+                                    refreshAdb()
+                                }
+                            }.start()
+                        },
+                        onStartPairingService = {
+                            // Cadangan: jalankan pairing lewat layanan latar
+                            // (dipakai bila kode diketik dari notifikasi).
+                            if (pairCode.length == 6) {
+                                val svc = Intent(context, AdbPairingService::class.java)
+                                    .putExtra(AdbPairingService.EXTRA_CODE, pairCode)
+                                try {
+                                    androidx.core.content.ContextCompat.startForegroundService(context, svc)
+                                    adbMessage = "Layanan pairing dijalankan di latar."
+                                } catch (e: Exception) {
+                                    adbMessage = "Layanan pairing gagal dimulai: ${e.message}"
+                                }
+                            } else {
+                                adbMessage = "Kodenya harus 6 angka dulu."
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -313,6 +470,23 @@ private fun queryDisplayName(context: Context, uri: Uri): String? {
             if (c.moveToFirst() && idx >= 0) c.getString(idx) else null
         }
     } catch (_: Exception) { null }
+}
+
+/** Buka layar Debugging Nirkabel di Pengaturan (dengan cadangan ke Opsi Pengembang). */
+private fun openWirelessDebugSettings(context: Context) {
+    val candidates = listOf(
+        Intent(android.provider.Settings.ACTION_WIRELESS_DEBUG_SETTINGS),
+        Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+    )
+    for (intent in candidates) {
+        try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return
+        } catch (_: Exception) {
+        }
+    }
+    Toast.makeText(context, "Tidak bisa membuka Pengaturan Debugging Nirkabel.", Toast.LENGTH_LONG).show()
 }
 
 /**
@@ -381,7 +555,8 @@ private fun HomeScreen(
     canInstall: Boolean,
     onPick: () -> Unit,
     onHistory: () -> Unit,
-    onInstalled: () -> Unit
+    onInstalled: () -> Unit,
+    onAdb: () -> Unit
 ) {
     // Setiap menu punya kolomnya sendiri, tombol besar dan mudah ditekan (ala WhatsApp).
     Column(
@@ -428,6 +603,12 @@ private fun HomeScreen(
             title = "3. Aplikasi Terinstal",
             subtitle = "Periksa aplikasi yang sudah terpasang: versi, sumber, izin, dan status sehatnya",
             onClick = onInstalled
+        )
+        // Kolom 5 — Sambungan ADB (tanpa Shizuku).
+        MenuRow(
+            title = "4. Sambungan ADB",
+            subtitle = "Sambungkan ke ADB HP sendiri lewat debugging nirkabel, tanpa Shizuku",
+            onClick = onAdb
         )
         // Kolom 5 — Perlindungan.
         Card(modifier = Modifier.fillMaxWidth()) {
@@ -602,6 +783,7 @@ private fun HistoryScreen(
                                 )
                                 Text("Versi: ${e.versionName ?: "-"}")
                                 Text("SHA-256: ${e.sha256.take(16)}…")
+                                Text("Jalur: ${e.installMethod}")
                                 Text(fmt.format(Date(e.timestampMillis)), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                             }
                         }
@@ -774,5 +956,158 @@ private fun InstalledDetailScreen(
             }
         }
         OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Kembali ke Daftar") }
+    }
+}
+
+/**
+ * Layar Sambungan ADB (tanpa Shizuku).
+ *
+ * Semua aksi yang menyentuh jaringan dipanggil lewat lambda dari
+ * PlaInstallerApp dan sudah berjalan di benang latar; layar ini
+ * hanya menampilkan status dan tombol besar ala WhatsApp.
+ */
+@Composable
+private fun AdbScreen(
+    status: AdbStatus,
+    isBusy: Boolean,
+    message: String?,
+    pairCode: String,
+    onPairCodeChange: (String) -> Unit,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenWirelessSettings: () -> Unit,
+    onEnableWireless: () -> Unit,
+    onShowCodeNotification: () -> Unit,
+    onPair: () -> Unit,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+    onGrantSecure: () -> Unit,
+    onStartPairingService: () -> Unit
+) {
+    val ready = status.connected && status.paired
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("Sambungan ADB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "ADB bawaan ke HP sendiri lewat debugging nirkabel, tanpa " +
+                "Shizuku. Sesudah tersambung, PLA Installer bisa menjalankan " +
+                "perintah shell sebagai pengguna shell — misalnya memeriksa " +
+                "sumber instalasi sebuah paket — dan instalasi dicatat " +
+                "di Riwayat sebagai jalur ADB.",
+            style = MaterialTheme.typography.bodySmall, color = Color.Gray
+        )
+        StatusBanner(
+            passed = ready,
+            title = if (ready) "ADB Tersambung" else "ADB Belum Tersambung",
+            message = if (ready) {
+                "Sambungan ADB sudah berpasangan dan tersambung. Instalasi yang dimulai " +
+                    "sekarang akan dicatat sebagai jalur ADB."
+            } else {
+                "Ikuti langkah di bawah: buka Debugging Nirkabel, pasangkan " +
+                    "dengan kode 6 digit, lalu sambungkan."
+            }
+        )
+        InfoCard(
+            "Status",
+            "Opsi Pengembang: ${if (status.devOptionsOn) "● HIJAU — aktif" else "● MERAH — belum aktif"}\n" +
+                "Debugging Nirkabel: ${if (status.wirelessDebugOn) "● HIJAU — aktif" else "● MERAH — belum aktif"}\n" +
+                "Sudah Berpasangan: ${if (status.paired) "● HIJAU — ya" else "● MERAH — belum"}\n" +
+                "Tersambung: ${if (status.connected) "● HIJAU — ya" else "● MERAH — belum"}\n" +
+                "WRITE_SECURE_SETTINGS: ${if (status.secureGranted) "● HIJAU — sudah diberikan" else "● MERAH — belum diberikan"}"
+        )
+        if (status.lastError.isNotEmpty()) {
+            Text("Catatan terakhir: ${status.lastError}", style = MaterialTheme.typography.bodySmall, color = Color.Red)
+        }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Langkah pairing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("1. Ketuk tombol Buka Debugging Nirkabel di bawah.", style = MaterialTheme.typography.bodyMedium)
+                Text("2. Di layar itu, ketuk \"Sambungkan perangkat dengan kode penyambungan\" sampai kode 6 angka tampil.", style = MaterialTheme.typography.bodyMedium)
+                Text("3. Ketik kode 6 angka itu di kolom bawah, lalu ketuk Pasangkan. Jendela kodenya harus tetap terbuka.", style = MaterialTheme.typography.bodyMedium)
+                Text("4. Kalau mau mengetik tanpa keluar dari layar kode, ketuk Tampilkan Kolom Kode di Notifikasi, lalu tarik tirai notifikasi dan ketik kodenya di sana.", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        OutlinedTextField(
+            value = pairCode,
+            onValueChange = onPairCodeChange,
+            label = { Text("Kode penyambungan 6 angka") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            enabled = !isBusy,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (isBusy) CircularProgressIndicator()
+        message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        Button(
+            onClick = onOpenWirelessSettings,
+            enabled = !isBusy,
+            modifier = Modifier.fillMaxWidth().height(64.dp)
+        ) {
+            Text("Buka Debugging Nirkabel", style = MaterialTheme.typography.titleMedium)
+        }
+        Button(
+            onClick = onShowCodeNotification,
+            enabled = !isBusy,
+            modifier = Modifier.fillMaxWidth().height(64.dp)
+        ) {
+            Text("Tampilkan Kolom Kode di Notifikasi", style = MaterialTheme.typography.titleMedium)
+        }
+        Button(
+            onClick = onPair,
+            enabled = !isBusy && pairCode.length == 6,
+            modifier = Modifier.fillMaxWidth().height(64.dp)
+        ) {
+            Text("Pasangkan", style = MaterialTheme.typography.titleMedium)
+        }
+        Button(
+            onClick = onConnect,
+            enabled = !isBusy,
+            modifier = Modifier.fillMaxWidth().height(64.dp)
+        ) {
+            Text("Sambungkan", style = MaterialTheme.typography.titleMedium)
+        }
+        Button(
+            onClick = onStartPairingService,
+            enabled = !isBusy && pairCode.length == 6,
+            modifier = Modifier.fillMaxWidth().height(64.dp)
+        ) {
+            Text("Pasangkan Lewat Layanan Latar", style = MaterialTheme.typography.titleMedium)
+        }
+        OutlinedButton(
+            onClick = onGrantSecure,
+            enabled = !isBusy,
+            modifier = Modifier.fillMaxWidth().height(56.dp)
+        ) { Text("Beri Izin Secure") }
+        OutlinedButton(
+            onClick = onEnableWireless,
+            enabled = !isBusy,
+            modifier = Modifier.fillMaxWidth().height(56.dp)
+        ) { Text("Aktifkan Debugging Nirkabel") }
+        OutlinedButton(
+            onClick = onDisconnect,
+            enabled = !isBusy,
+            modifier = Modifier.fillMaxWidth().height(56.dp)
+        ) { Text("Putuskan") }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Batasan yang jujur", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "Lewat shell ADB, nama installer bisa diubah di Android sebelum 14, " +
+                        "tapi di Android 14 ke atas paket asal tidak bisa diubah lagi, " +
+                        "jadi hasilnya bisa berbeda tiap HP. PLA Installer tidak mengubah " +
+                        "nama installer menjadi Play Store secara diam-diam, tidak " +
+                        "menonaktifkan Play Protect, dan tidak memasang tanpa persetujuan " +
+                        "pengguna. Sambungan ADB mati sesudah HP dinyalakan ulang dan " +
+                        "harus disambungkan lagi.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f).height(56.dp)) { Text("Kembali") }
+            OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f).height(56.dp)) { Text("Muat Ulang Status") }
+        }
     }
 }

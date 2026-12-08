@@ -71,7 +71,9 @@ data class HistoryEntry(
     val riskScore: Int,
     val timestampMillis: Long,
     /** "DIPERIKSA", "TERINSTAL", "GAGAL", "DIBATALKAN" */
-    val result: String
+    val result: String,
+    /** Jalur instalasi yang dipakai: "Biasa" atau "ADB" (ADB tersambung saat instalasi dimulai). */
+    val installMethod: String = "Biasa"
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("packageName", packageName)
@@ -82,6 +84,7 @@ data class HistoryEntry(
         put("riskScore", riskScore)
         put("timestampMillis", timestampMillis)
         put("result", result)
+        put("installMethod", installMethod)
     }
 
     companion object {
@@ -93,7 +96,8 @@ data class HistoryEntry(
             riskLevel = o.optString("riskLevel"),
             riskScore = o.optInt("riskScore"),
             timestampMillis = o.optLong("timestampMillis"),
-            result = o.optString("result")
+            result = o.optString("result"),
+            installMethod = o.optString("installMethod", "Biasa").ifEmpty { "Biasa" }
         )
 
         fun listToJson(list: List<HistoryEntry>): String {

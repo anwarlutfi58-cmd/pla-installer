@@ -68,9 +68,28 @@ Dibuat dengan Kotlin + Jetpack Compose, minSdk 26, targetSdk 34. Bahasa UI: Indo
    Nama installer tetap PLA Installer, tidak diubah menjadi Play Store;
    sumber paket saat instalasi ditandai STORE (Android 12 ke atas),
    karena PLA Installer memang bertindak sebagai toko.
-7. **UI** — Jetpack Compose, 4 layar dalam satu `MainActivity`:
+7. **Sambungan ADB (tanpa Shizuku)** — menu baru untuk menyambungkan
+   PLA Installer ke ADB HP sendiri lewat debugging nirkabel, dengan
+   pola yang sama seperti Pemisah Suara Mode Lanjutan di repo
+   pla-Manager (Shizuku TIDAK dipakai; hanya ADB bawaan lewat
+   libadb-android). Layarnya menampilkan status Opsi Pengembang,
+   Debugging Nirkabel, Sudah Berpasangan, Tersambung, dan
+   WRITE_SECURE_SETTINGS, dengan tombol besar: Buka Debugging
+   Nirkabel, Tampilkan Kolom Kode di Notifikasi, Pasangkan (kode
+   6 angka), Sambungkan, Pasangkan Lewat Layanan Latar, Beri Izin
+   Secure, Aktifkan Debugging Nirkabel, dan Putuskan. Sesudah
+   tersambung, instalasi yang dimulai dicatat di Riwayat sebagai
+   jalur ADB, dan sesudah instalasi berhasil sumber instalasi paket
+   itu diperiksa lewat shell ADB (`pm list packages -i`) bila
+   memungkinkan. Jujur: lewat shell ADB, nama installer bisa diubah
+   di Android sebelum 14, tapi di Android 14 ke atas paket asal
+   tidak bisa diubah lagi, jadi hasilnya bisa berbeda tiap HP.
+   PLA Installer tidak mengubah nama installer menjadi Play Store
+   secara diam-diam, tidak menonaktifkan Play Protect, dan tidak
+   memasang tanpa persetujuan pengguna.
+8. **UI** — Jetpack Compose, 5 layar dalam satu `MainActivity`:
    Beranda (pilih APK) → Hasil Pemeriksaan Keamanan → Riwayat →
-   Aplikasi Terinstal.
+   Aplikasi Terinstal → Sambungan ADB.
 
 ## Tampilan: mudah disentuh ala WhatsApp & indikator merah/hijau
 
@@ -156,6 +175,15 @@ Android SDK, menjalankan `./gradlew assembleDebug`, lalu mengunggah
    **3. Aplikasi Terinstal** di Beranda → ketuk satu aplikasi untuk
    melihat detailnya (versi, sumber instalasi, status aktif, bisa
    dibuka, izin berbahaya, tanda tangan, dan penilaian sehatnya).
+8. Untuk menyambungkan ADB, buka menu **4. Sambungan ADB** di
+   Beranda → ketuk **Buka Debugging Nirkabel** → di layar itu ketuk
+   "Sambungkan perangkat dengan kode penyambungan" sampai kode
+   6 angka tampil → ketik kode itu di kolom PLA Installer lalu
+   ketuk **Pasangkan** (jendela kodenya harus tetap terbuka), atau
+   ketuk **Tampilkan Kolom Kode di Notifikasi** lalu ketik kodenya
+   dari tirai notifikasi. Sesudah tersambung, ketuk **Beri Izin
+   Secure** bila diminta. Sambungan ADB mati sesudah HP dinyalakan
+   ulang dan harus disambungkan lagi.
 
 ## Cara kerja pemeriksaan keamanan
 
@@ -186,6 +214,10 @@ sekaligus patut dicurigai — apalagi bila sumbernya tidak dikenal.
 | `READ_MEDIA_IMAGES` / `READ_EXTERNAL_STORAGE` (maxSdk 32) | Membaca file APK yang dipilih. |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Umum (unduhan APK). |
 | `FOREGROUND_SERVICE` | Layanan latar bila diperlukan. |
+| `FOREGROUND_SERVICE_DATA_SYNC` | Layanan latar depan singkat penyambungan ADB. |
+| `POST_NOTIFICATIONS` | Notifikasi kolom kode penyambungan ADB. |
+| `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | Penemuan mDNS layanan Debugging Nirkabel (sambungan ADB). |
+| `WRITE_SECURE_SETTINGS` | Diberikan ke diri sendiri lewat ADB yang sudah berpasangan, hanya untuk menyalakan lagi Debugging Nirkabel sesudah HP dinyalakan ulang. |
 
 FileProvider (`${applicationId}.fileprovider`, `res/xml/file_paths.xml`)
 dipakai untuk jalur fallback instalasi via Intent.
@@ -210,7 +242,12 @@ pla-installer/
         │   ├── values/themes.xml, values/colors.xml
         │   └── xml/file_paths.xml
         └── java/id/pla/installer/
-            ├── MainActivity.kt            # Compose: Beranda, Hasil, Riwayat, Aplikasi Terinstal
+            ├── MainActivity.kt            # Compose: Beranda, Hasil, Riwayat, Aplikasi Terinstal, Sambungan ADB
+            ├── adb/InstallerAdb.kt        # Sambungan ADB bawaan (libadb-android, kunci RSA, TLS, shell) — tanpa Shizuku
+            ├── adb/AdbPairingWorker.kt    # Pairing kode 6 digit lewat mDNS
+            ├── adb/AdbPairingNotifier.kt  # Notifikasi kolom kode (RemoteInput)
+            ├── adb/AdbPairingService.kt   # Layanan latar depan singkat pairing
+            ├── adb/AdbPairingCodeReceiver.kt  # Penerima kode dari notifikasi
             ├── model/Models.kt            # SecurityReport, HistoryEntry, InstalledAppInfo, RiskLevel
             ├── security/ApkAnalyzer.kt    # SHA-256, PackageInfo, signer, skor
             ├── security/InstalledAppsChecker.kt  # Daftar + detail aplikasi terinstal, sumber jujur
@@ -232,6 +269,16 @@ pla-installer/
   `setPackageSource(PACKAGE_SOURCE_STORE)` di Android 12 ke atas.
   Nama installer tidak diubah menjadi Play Store, dan aplikasi ini
   tidak memalsukan sumber instalasi.
+- **Sambungan ADB (tanpa Shizuku):** pola ADB bawaan diadaptasi dari
+  repo pla-Manager (Pemisah Suara Mode Lanjutan) dan proyek SplitAudio
+  (MIT); libadb-android dipakai di bawah Apache-2.0. Sambungan ADB
+  memakai debugging nirkabel dan kunci RSA di folder privat aplikasi,
+  mati sesudah HP dinyalakan ulang, dan harus disambungkan lagi.
+  Lewat shell ADB, nama installer bisa diubah di Android sebelum 14,
+  tapi di Android 14 ke atas paket asal tidak bisa diubah lagi, jadi
+  hasilnya bisa berbeda tiap HP. Aplikasi ini tidak mengubah nama
+  installer menjadi Play Store secara diam-diam, tidak menonaktifkan
+  Play Protect, dan tidak memasang tanpa persetujuan pengguna.
 - **Tidak bisa membaca crash log aplikasi lain:** aplikasi biasa tidak
   bisa membaca isi crash log aplikasi lain — izin `READ_LOGS` hanya
   untuk aplikasi sistem. Menu Aplikasi Terinstal karena itu memeriksa
