@@ -475,7 +475,9 @@ private fun queryDisplayName(context: Context, uri: Uri): String? {
 /** Buka layar Debugging Nirkabel di Pengaturan (dengan cadangan ke Opsi Pengembang). */
 private fun openWirelessDebugSettings(context: Context) {
     val candidates = listOf(
-        Intent(android.provider.Settings.ACTION_WIRELESS_DEBUG_SETTINGS),
+        // Konstanta Settings.ACTION_WIRELESS_DEBUG_SETTINGS baru ada di API 35,
+        // jadi pakai string aksi yang sama ("android.settings.WIRELESS_DEBUG_SETTINGS").
+        Intent("android.settings.WIRELESS_DEBUG_SETTINGS"),
         Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
     )
     for (intent in candidates) {
