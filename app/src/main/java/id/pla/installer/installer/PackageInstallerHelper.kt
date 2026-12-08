@@ -17,6 +17,17 @@ import java.io.FileInputStream
  *
  * Catatan: instalasi di Android SELALU membutuhkan persetujuan pengguna
  * (layar sistem). Aplikasi ini tidak bisa memaksa instalasi diam-diam.
+ *
+ * Sumber paket yang jujur (Android 12 / API 31 ke atas): sesi instalasi
+ * menandai sumber paket sebagai STORE lewat
+ * SessionParams.setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE),
+ * karena PLA Installer memang bertindak sebagai toko. Nama installer
+ * TETAP "PLA Installer" (id.pla.installer) dan TIDAK diubah menjadi
+ * Play Store. Mengubah nama installer menjadi com.android.vending
+ * tidak bisa dilakukan aplikasi biasa: PackageManager.setInstallerPackageName
+ * melempar SecurityException bila nama installer tidak ditandatangani
+ * dengan sertifikat yang sama, dan pemalsuan hanya bisa di perangkat
+ * yang sudah di-root. Kode ini tidak mencoba cara itu.
  */
 class PackageInstallerHelper(private val context: Context) {
 
@@ -36,6 +47,9 @@ class PackageInstallerHelper(private val context: Context) {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+            // Jujur: PLA Installer bertindak sebagai toko, jadi sumber paket ditandai STORE.
+            // Nama installer tetap id.pla.installer, tidak diubah menjadi Play Store.
+            params.setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
         }
         val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->

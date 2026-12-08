@@ -59,15 +59,17 @@ import androidx.core.content.ContextCompat
 import id.pla.installer.data.HistoryStore
 import id.pla.installer.installer.PackageInstallerHelper
 import id.pla.installer.model.HistoryEntry
+import id.pla.installer.model.InstalledAppInfo
 import id.pla.installer.model.RiskLevel
 import id.pla.installer.model.SecurityReport
 import id.pla.installer.security.ApkAnalyzer
+import id.pla.installer.security.InstalledAppsChecker
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class Screen { HOME, REPORT, HISTORY }
+private enum class Screen { HOME, REPORT, HISTORY, INSTALLED }
 
 class MainActivity : ComponentActivity() {
 
@@ -115,6 +117,7 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
     val analyzer = remember { ApkAnalyzer(context) }
     val historyStore = remember { HistoryStore(context) }
     val installer = remember { PackageInstallerHelper(context) }
+    val installedChecker = remember { InstalledAppsChecker(context) }
 
     var screen by remember { mutableStateOf(Screen.HOME) }
     var report by remember { mutableStateOf<SecurityReport?>(null) }
@@ -123,6 +126,32 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var installMessage by remember { mutableStateOf<String?>(null) }
     var history by remember { mutableStateOf(historyStore.load()) }
+    var installedApps by remember { mutableStateOf<List<InstalledAppInfo>>(emptyList()) }
+    var selectedInstalledApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
+    var isLoadingInstalled by remember { mutableStateOf(false) }
+    var installedError by remember { mutableStateOf<String?>(null) }
+
+    // Muat daftar aplikasi terinstal di thread latar, lalu tampilkan layar Aplikasi Terinstal.
+    val loadInstalledApps: () -> Unit = {
+        isLoadingInstalled = true
+        installedError = null
+        selectedInstalledApp = null
+        screen = Screen.INSTALLED
+        Thread {
+            try {
+                val list = installedChecker.listUserInstalledApps()
+                (context as? ComponentActivity)?.runOnUiThread {
+                    installedApps = list
+                    isLoadingInstalled = false
+                }
+            } catch (e: Exception) {
+                (context as? ComponentActivity)?.runOnUiThread {
+                    isLoadingInstalled = false
+                    installedError = "Gagal memuat daftar aplikasi: ${e.message}"
+                }
+            }
+        }.start()
+    }
 
     onInstallStatusSetter { msg ->
         installMessage = msg
@@ -213,7 +242,8 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
                             context.packageManager.canRequestPackageInstalls()
                         } else true,
                         onPick = { pickApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
-                        onHistory = { history = historyStore.load(); screen = Screen.HISTORY }
+                        onHistory = { history = historyStore.load(); screen = Screen.HISTORY },
+                        onInstalled = { loadInstalledApps() }
                     )
                     Screen.REPORT -> report?.let { rep ->
                         ReportScreen(
@@ -251,6 +281,24 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
                         entries = history,
                         onBack = { screen = Screen.HOME },
                         onClear = { historyStore.clear(); history = emptyList() }
+                    )
+                    Screen.INSTALLED -> InstalledScreen(
+                        apps = installedApps,
+                        isLoading = isLoadingInstalled,
+                        error = installedError,
+                        selected = selectedInstalledApp,
+                        onSelect = { selectedInstalledApp = it },
+                        onBackToList = { selectedInstalledApp = null },
+                        onBack = { screen = Screen.HOME },
+                        onRefresh = { loadInstalledApps() },
+                        onOpenApp = { app ->
+                            val launch = context.packageManager.getLaunchIntentForPackage(app.packageName)
+                            if (launch != null) {
+                                context.startActivity(launch)
+                            } else {
+                                Toast.makeText(context, "Aplikasi tidak bisa dibuka.", Toast.LENGTH_LONG).show()
+                            }
+                        }
                     )
                 }
             }
@@ -332,10 +380,14 @@ private fun HomeScreen(
     error: String?,
     canInstall: Boolean,
     onPick: () -> Unit,
-    onHistory: () -> Unit
+    onHistory: () -> Unit,
+    onInstalled: () -> Unit
 ) {
     // Setiap menu punya kolomnya sendiri, tombol besar dan mudah ditekan (ala WhatsApp).
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         // Kolom 1 — Status izin instalasi.
         StatusBanner(
             passed = canInstall,
@@ -371,7 +423,24 @@ private fun HomeScreen(
             subtitle = "Lihat hasil pemeriksaan dan instalasi sebelumnya",
             onClick = onHistory
         )
-        // Kolom 4 — Arti warna status.
+        // Kolom 4 — Aplikasi Terinstal.
+        MenuRow(
+            title = "3. Aplikasi Terinstal",
+            subtitle = "Periksa aplikasi yang sudah terpasang: versi, sumber, izin, dan status sehatnya",
+            onClick = onInstalled
+        )
+        // Kolom 5 — Perlindungan.
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Perlindungan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("• Installer memakai PackageInstaller resmi dari Android.", style = MaterialTheme.typography.bodyMedium)
+                Text("• Setiap instalasi selalu minta persetujuan Anda di layar sistem — tidak ada instalasi diam-diam.", style = MaterialTheme.typography.bodyMedium)
+                Text("• APK selalu diperiksa dulu: SHA-256, izin berbahaya, tanda tangan, dan versi.", style = MaterialTheme.typography.bodyMedium)
+                Text("• Sumber instalasi selalu ditampilkan apa adanya: Play Store, PLA Installer, atau sumber lain.", style = MaterialTheme.typography.bodyMedium)
+                Text("• Nama installer tetap PLA Installer, tidak diubah menjadi Play Store. Sumber paket saat instalasi ditandai STORE (Android 12 ke atas), karena PLA Installer memang bertindak sebagai toko.", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        // Kolom 6 — Arti warna status.
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Arti Warna Status", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -544,5 +613,166 @@ private fun HistoryScreen(
             OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f).height(56.dp)) { Text("Kembali") }
             OutlinedButton(onClick = onClear, modifier = Modifier.weight(1f).height(56.dp)) { Text("Hapus Riwayat") }
         }
+    }
+}
+
+@Composable
+private fun InstalledScreen(
+    apps: List<InstalledAppInfo>,
+    isLoading: Boolean,
+    error: String?,
+    selected: InstalledAppInfo?,
+    onSelect: (InstalledAppInfo) -> Unit,
+    onBackToList: () -> Unit,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenApp: (InstalledAppInfo) -> Unit
+) {
+    if (selected != null) {
+        InstalledDetailScreen(
+            app = selected,
+            onBack = onBackToList,
+            onOpenApp = onOpenApp
+        )
+        return
+    }
+    val fmt = remember { SimpleDateFormat("dd MMM yyyy HH:mm", Locale("id", "ID")) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Aplikasi Terinstal", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "Daftar aplikasi yang dipasang pengguna, bukan aplikasi sistem. " +
+                "Ketuk satu aplikasi untuk melihat detailnya. Aplikasi biasa tidak bisa membaca " +
+                "isi crash log aplikasi lain, jadi yang dicek adalah status aktif, bisa dibuka, " +
+                "versi, sumber instalasi, tanda tangan, dan izin.",
+            style = MaterialTheme.typography.bodySmall, color = Color.Gray
+        )
+        if (isLoading) {
+            CircularProgressIndicator()
+            Text("Memuat daftar aplikasi…", style = MaterialTheme.typography.bodyMedium)
+        }
+        error?.let { Text(it, color = Color.Red) }
+        if (!isLoading && error == null && apps.isEmpty()) {
+            Text("Belum ada aplikasi pengguna yang ditemukan.")
+        } else if (!isLoading) {
+            val problemCount = apps.count { !it.isHealthy }
+            Text(
+                "Total: ${apps.size} aplikasi • " +
+                    if (problemCount == 0) "● HIJAU — semua sehat" else "● MERAH — $problemCount perlu diperiksa",
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold
+            )
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(apps) { app ->
+                    val dotColor = if (app.isHealthy) Color(0xFF2E7D32) else Color(0xFFC62828)
+                    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = { onSelect(app) })) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier.size(16.dp).background(dotColor, CircleShape)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(app.appName, fontWeight = FontWeight.Bold)
+                                Text(app.packageName, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "Versi: ${app.versionName ?: "-"} • Sumber: ${app.installSourceLabel} • " +
+                                        if (app.isHealthy) "● HIJAU — Sehat" else "● MERAH — Perlu Diperiksa",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "Diperbarui: ${fmt.format(Date(app.lastUpdateTimeMillis))}",
+                                    style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                                )
+                            }
+                            Text("›", style = MaterialTheme.typography.headlineMedium, color = Color.Gray)
+                        }
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f).height(56.dp)) { Text("Kembali") }
+            OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f).height(56.dp)) { Text("Muat Ulang") }
+        }
+    }
+}
+
+@Composable
+private fun InstalledDetailScreen(
+    app: InstalledAppInfo,
+    onBack: () -> Unit,
+    onOpenApp: (InstalledAppInfo) -> Unit
+) {
+    val fmt = remember { SimpleDateFormat("dd MMM yyyy HH:mm", Locale("id", "ID")) }
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        StatusBanner(
+            passed = app.isHealthy,
+            title = if (app.isHealthy) "Sehat" else "Perlu Diperiksa",
+            message = if (app.isHealthy) {
+                "Aplikasi ini aktif, bisa dibuka, dan tidak menunjukkan masalah yang bisa diamati."
+            } else {
+                "Aplikasi ini menunjukkan masalah. Baca alasan di bawah dan perbaiki dulu."
+            }
+        )
+        Card {
+            Column(Modifier.padding(16.dp)) {
+                Text("Alasan penilaian", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                app.healthReasons.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+        InfoCard(
+            "Aplikasi",
+            "${app.appName}\nPaket: ${app.packageName}\nVersi: ${app.versionName ?: "-"} (${app.versionCode})"
+        )
+        InfoCard(
+            "Instalasi",
+            "Dipasang: ${fmt.format(Date(app.firstInstallTimeMillis))}\n" +
+                "Terakhir diperbarui: ${fmt.format(Date(app.lastUpdateTimeMillis))}"
+        )
+        InfoCard(
+            "Sumber instalasi (jujur, apa adanya)",
+            "Sumber: ${app.installSourceLabel}\n" +
+                "Paket installer: ${app.installSourcePackage ?: "tidak diketahui"}\n" +
+                "Sumber ini dibaca dari sistem Android dan tidak diubah oleh aplikasi ini."
+        )
+        InfoCard(
+            "Status",
+            "Aktif: ${if (app.isEnabled) "Ya" else "Tidak — nonaktif"}\n" +
+                "Bisa dibuka: ${if (app.canLaunch) "Ya" else "Tidak"}"
+        )
+        InfoCard("Tanda tangan", app.signerInfo)
+        Text(
+            "Izin yang diminta (${app.permissions.size}, berbahaya: ${app.dangerousCount})",
+            fontWeight = FontWeight.Bold
+        )
+        if (app.permissions.isEmpty()) {
+            Text("Tidak ada izin yang diminta.", style = MaterialTheme.typography.bodySmall)
+        } else {
+            app.permissions.forEach { p ->
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (p.isDangerous) Color(0xFFFFF3E0) else Color(0xFFF5F5F5)
+                    )
+                ) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text(
+                            (if (p.isDangerous) "⚠ " else "") + p.name,
+                            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold
+                        )
+                        if (p.isDangerous) Text(p.riskExplanation, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+        if (app.canLaunch) {
+            Button(
+                onClick = { onOpenApp(app) },
+                modifier = Modifier.fillMaxWidth().height(64.dp)
+            ) {
+                Text("Buka Aplikasi", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Kembali ke Daftar") }
     }
 }

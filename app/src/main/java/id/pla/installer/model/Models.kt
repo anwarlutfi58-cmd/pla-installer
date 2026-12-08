@@ -42,6 +42,26 @@ data class SecurityReport(
     val checkedAtMillis: Long = System.currentTimeMillis()
 )
 
+data class InstalledAppInfo(
+    val packageName: String,
+    val appName: String,
+    val versionName: String?,
+    val versionCode: Long,
+    val firstInstallTimeMillis: Long,
+    val lastUpdateTimeMillis: Long,
+    /** Label jujur dari sumber instalasi: "Play Store", "PLA Installer", "Sumber lain", atau "Tidak diketahui". */
+    val installSourceLabel: String,
+    /** Nama paket installer aslinya bila diketahui, contoh "com.android.vending". */
+    val installSourcePackage: String?,
+    val isEnabled: Boolean,
+    val canLaunch: Boolean,
+    val permissions: List<PermissionInfo>,
+    val dangerousCount: Int,
+    val signerInfo: String,
+    val isHealthy: Boolean,
+    val healthReasons: List<String>
+)
+
 data class HistoryEntry(
     val packageName: String,
     val appName: String,

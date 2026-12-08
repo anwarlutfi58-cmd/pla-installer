@@ -33,6 +33,15 @@ Dibuat dengan Kotlin + Jetpack Compose, minSdk 26, targetSdk 34. Bahasa UI: Indo
      status instalasi diterima lewat `BroadcastReceiver` (`STATUS_SUCCESS`,
      `STATUS_FAILURE`, `STATUS_FAILURE_ABORTED`, `STATUS_FAILURE_BLOCKED`, dll.)
      dan ditampilkan ke pengguna.
+   - Sumber paket yang jujur (Android 12 / API 31 ke atas): sesi instalasi
+     memanggil `SessionParams.setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)`,
+     karena PLA Installer memang bertindak sebagai toko. Nama installer
+     TETAP `id.pla.installer` (PLA Installer) dan TIDAK diubah menjadi
+     Play Store. Mengubah nama installer menjadi `com.android.vending`
+     tidak bisa dilakukan aplikasi biasa: `PackageManager.setInstallerPackageName`
+     melempar `SecurityException` bila nama installer tidak ditandatangani
+     dengan sertifikat yang sama, dan pemalsuan hanya bisa di perangkat
+     yang sudah di-root. Aplikasi ini tidak mencoba cara itu.
    - Fallback: `Intent.ACTION_VIEW` + `FileProvider` bila Session gagal dimulai.
    - Meminta izin `REQUEST_INSTALL_PACKAGES` (`canRequestPackageInstalls()`):
      bila belum diizinkan, pengguna diarahkan ke
@@ -41,8 +50,27 @@ Dibuat dengan Kotlin + Jetpack Compose, minSdk 26, targetSdk 34. Bahasa UI: Indo
    skor, waktu, hasil: DIPERIKSA / TERINSTAL / GAGAL / DIBATALKAN) disimpan
    di `SharedPreferences` sebagai JSON (maks. 100 entri, terbaru di depan)
    dan ditampilkan di layar Riwayat. Bisa dihapus dari layar tersebut.
-5. **UI** — Jetpack Compose, 3 layar dalam satu `MainActivity`:
-   Beranda (pilih APK) → Hasil Pemeriksaan Keamanan → Riwayat.
+5. **Aplikasi Terinstal** — menu baru untuk memeriksa aplikasi yang sudah
+   terpasang di perangkat (bukan aplikasi sistem). Daftar menampilkan
+   nama, paket, versi, sumber instalasi, dan titik hijau/merah. Ketuk
+   satu aplikasi untuk melihat detail: `versionName`/`versionCode`,
+   waktu instalasi dan update terakhir, sumber instalasi yang jujur
+   (Play Store / PLA Installer / Sumber lain / Tidak diketahui), status
+   aktif atau nonaktif, bisa dibuka atau tidak, daftar izin berbahaya,
+   sidik jari signer, dan penilaian sehat atau perlu diperiksa beserta
+   alasannya. Ada tombol **Buka Aplikasi** bila aplikasi bisa dibuka,
+   dan tombol **Muat Ulang** untuk memuat ulang daftar.
+6. **Perlindungan** — kartu di Beranda yang menjelaskan perlindungan
+   aplikasi ini: memakai PackageInstaller resmi dari Android, setiap
+   instalasi selalu meminta persetujuan pengguna di layar sistem
+   (tidak ada instalasi diam-diam), APK selalu diperiksa dulu sebelum
+   dipasang, dan sumber instalasi selalu ditampilkan apa adanya.
+   Nama installer tetap PLA Installer, tidak diubah menjadi Play Store;
+   sumber paket saat instalasi ditandai STORE (Android 12 ke atas),
+   karena PLA Installer memang bertindak sebagai toko.
+7. **UI** — Jetpack Compose, 4 layar dalam satu `MainActivity`:
+   Beranda (pilih APK) → Hasil Pemeriksaan Keamanan → Riwayat →
+   Aplikasi Terinstal.
 
 ## Tampilan: mudah disentuh ala WhatsApp & indikator merah/hijau
 
@@ -68,6 +96,9 @@ Tempat indikator ini muncul:
   hijau; Hati-hati (20–49) dan Berisiko (≥ 50) = merah.
 - **Riwayat** — tiap entri punya titik warna: hijau bila lolos/terinstal,
   merah bila bermasalah/gagal.
+- **Aplikasi Terinstal** — tiap aplikasi punya titik warna: hijau bila
+  sehat, merah bila perlu diperiksa (nonaktif, tidak bisa dibuka, atau
+  sumber tidak diketahui dengan banyak izin berbahaya).
 
 ## Cara build
 
@@ -121,6 +152,10 @@ Android SDK, menjalankan `./gradlew assembleDebug`, lalu mengunggah
 5. Tekan **Instal Sekarang** → ikuti layar persetujuan sistem Android.
 6. Hasil instalasi (berhasil / gagal / dibatalkan) tampil di layar dan
    tersimpan di **Riwayat**.
+7. Untuk memeriksa aplikasi yang sudah terpasang, buka menu
+   **3. Aplikasi Terinstal** di Beranda → ketuk satu aplikasi untuk
+   melihat detailnya (versi, sumber instalasi, status aktif, bisa
+   dibuka, izin berbahaya, tanda tangan, dan penilaian sehatnya).
 
 ## Cara kerja pemeriksaan keamanan
 
@@ -175,11 +210,12 @@ pla-installer/
         │   ├── values/themes.xml, values/colors.xml
         │   └── xml/file_paths.xml
         └── java/id/pla/installer/
-            ├── MainActivity.kt            # Compose: Beranda, Hasil, Riwayat
-            ├── model/Models.kt            # SecurityReport, HistoryEntry, RiskLevel
+            ├── MainActivity.kt            # Compose: Beranda, Hasil, Riwayat, Aplikasi Terinstal
+            ├── model/Models.kt            # SecurityReport, HistoryEntry, InstalledAppInfo, RiskLevel
             ├── security/ApkAnalyzer.kt    # SHA-256, PackageInfo, signer, skor
+            ├── security/InstalledAppsChecker.kt  # Daftar + detail aplikasi terinstal, sumber jujur
             ├── security/PermissionRisk.kt  # Daftar izin berbahaya + penjelasan
-            ├── installer/PackageInstallerHelper.kt  # Session + fallback + receiver
+            ├── installer/PackageInstallerHelper.kt  # Session (sumber paket STORE) + fallback + receiver
             └── data/HistoryStore.kt       # Riwayat (SharedPreferences/JSON)
 ```
 
@@ -190,6 +226,17 @@ pla-installer/
   hanya berdasarkan izin, signer, dan versi.
 - **Tidak bisa instal diam-diam:** Android selalu meminta persetujuan
   pengguna di layar sistem; `USER_ACTION_REQUIRED` disetel pada Session.
+- **Sumber instalasi jujur:** nama installer yang tercatat sistem adalah
+  nama aplikasi pemasangnya apa adanya (di sini `id.pla.installer`).
+  Yang ditandai STORE adalah sumber paket sesi instalasinya, lewat
+  `setPackageSource(PACKAGE_SOURCE_STORE)` di Android 12 ke atas.
+  Nama installer tidak diubah menjadi Play Store, dan aplikasi ini
+  tidak memalsukan sumber instalasi.
+- **Tidak bisa membaca crash log aplikasi lain:** aplikasi biasa tidak
+  bisa membaca isi crash log aplikasi lain — izin `READ_LOGS` hanya
+  untuk aplikasi sistem. Menu Aplikasi Terinstal karena itu memeriksa
+  status yang bisa diamati (aktif/nonaktif, bisa dibuka atau tidak,
+  versi, sumber instalasi, tanda tangan, dan izin), bukan isi log crash.
 - **APK rusak / bukan APK** akan gagal di `getPackageArchiveInfo` dan
   ditolak dengan pesan error sebelum tombol Instal muncul.
 - **Downgrade** (APK lebih lama dari yang terinstal) umumnya ditolak sistem
