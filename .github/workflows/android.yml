@@ -72,7 +72,12 @@ jobs:
             ls -la "$RUNNER_TEMP/pla-installer-release.keystore"
           fi
 
-      - name: Build APK debug dan release
+      # Debug dan rilis dipisah menjadi dua langkah supaya bila satu
+      # gagal, langsung kelihatan langkah mana yang gagal.
+      - name: Build APK debug
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Build APK release
         shell: bash
         run: |
           if [ -f "$RUNNER_TEMP/pla-installer-release.keystore" ]; then
@@ -84,7 +89,7 @@ jobs:
           else
             echo "Membangun rilis dengan kunci debug (fallback, secret kunci belum ada)."
           fi
-          ./gradlew assembleDebug assembleRelease --stacktrace
+          ./gradlew assembleRelease --stacktrace
 
       - name: Tampilkan ukuran APK
         shell: bash
