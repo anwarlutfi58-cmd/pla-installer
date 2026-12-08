@@ -1,8 +1,11 @@
 # Build otomatis aplikasi Android oleh robot GitHub (GitHub Actions).
 # Setiap push ke cabang main (dan setiap pull request) akan:
 #   1. Menyiapkan JDK 17 + Android SDK
-#   2. Menjalankan ./gradlew assembleDebug
-#   3. Mengunggah app-debug.apk sebagai artifact (bisa diunduh dari tab Actions)
+#   2. Mendekode keystore rilis dari secret PLA_KEYSTORE_BASE64 bila ada
+#      (bila belum ada, rilis memakai kunci debug sebagai fallback)
+#   3. Menjalankan ./gradlew assembleDebug assembleRelease
+#   4. Mengunggah app-debug.apk (artifact app-debug) dan
+#      app-release.apk yang compact (artifact app-release)
 # Status hijau/merah terlihat di tab Actions repo dan pada badge di README.
 # Tidak ada proses build yang dijalankan di komputer penulis kode.
 #
@@ -23,7 +26,7 @@ on:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Build debug dan release APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout kode
@@ -51,12 +54,55 @@ jobs:
       - name: Beri izin eksekusi gradlew
         run: chmod +x gradlew
 
-      - name: Build APK debug
-        run: ./gradlew assembleDebug --stacktrace
+      # Kunci rilis TETAP (sama dengan pla-Manager / TTS 2): keystore
+      # disimpan sebagai secret repo PLA_KEYSTORE_BASE64, didekode ke
+      # berkas sementara runner. Bila secret belum ada di repo ini,
+      # langkah ini TIDAK menggagalkan build: rilis jatuh ke kunci
+      # debug (lihat app/build.gradle.kts, signingConfig plaRelease).
+      - name: Decode release keystore (bila secret ada)
+        env:
+          PLA_KEYSTORE_BASE64: ${{ secrets.PLA_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          if [ -z "$PLA_KEYSTORE_BASE64" ]; then
+            echo "Secret PLA_KEYSTORE_BASE64 belum ada di repo ini — rilis memakai kunci debug sebagai fallback."
+          else
+            printf '%s' "$PLA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/pla-installer-release.keystore"
+            echo "Keystore rilis didekode dari secret."
+            ls -la "$RUNNER_TEMP/pla-installer-release.keystore"
+          fi
+
+      - name: Build APK debug dan release
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/pla-installer-release.keystore" ]; then
+            export PLA_KEYSTORE_FILE="$RUNNER_TEMP/pla-installer-release.keystore"
+            export PLA_KEYSTORE_PASSWORD="${{ secrets.PLA_KEYSTORE_PASSWORD }}"
+            export PLA_KEY_ALIAS="${{ secrets.PLA_KEY_ALIAS }}"
+            export PLA_KEY_PASSWORD="${{ secrets.PLA_KEY_PASSWORD }}"
+            echo "Membangun rilis dengan kunci dari secret (sama seperti pla-Manager)."
+          else
+            echo "Membangun rilis dengan kunci debug (fallback, secret kunci belum ada)."
+          fi
+          ./gradlew assembleDebug assembleRelease --stacktrace
+
+      - name: Tampilkan ukuran APK
+        shell: bash
+        run: |
+          ls -l app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk
+          echo "Ukuran debug: $(stat -c%s app/build/outputs/apk/debug/app-debug.apk) byte"
+          echo "Ukuran release: $(stat -c%s app/build/outputs/apk/release/app-release.apk) byte"
 
       - name: Unggah APK debug
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Unggah APK release
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

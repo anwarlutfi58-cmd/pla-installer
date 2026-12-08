@@ -44,7 +44,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.getValue
@@ -71,17 +72,44 @@ import id.pla.installer.model.InstalledAppInfo
 import id.pla.installer.model.RiskLevel
 import id.pla.installer.model.SecurityReport
 import id.pla.installer.security.ApkAnalyzer
+import id.pla.installer.security.ApkEntry
+import id.pla.installer.security.ApkUnpacker
 import id.pla.installer.security.InstalledAppsChecker
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class Screen { HOME, REPORT, HISTORY, INSTALLED, ADB }
+private enum class Screen { HOME, REPORT, HISTORY, INSTALLED, ADB, HELP, BONGKAR }
 
 class MainActivity : ComponentActivity() {
 
     private var onInstallStatus: ((String) -> Unit)? = null
+
+    /** Uri APK yang masuk dari aplikasi lain (ACTION_VIEW / ACTION_SEND). */
+    private val incomingApkUri = mutableStateOf<Uri?>(null)
+
+    /** Ambil Uri APK dari intent masuk, atau null bila intent bukan APK. */
+    private fun extractApkUri(intent: Intent?): Uri? {
+        if (intent == null) return null
+        val action = intent.action
+        if (action != Intent.ACTION_VIEW && action != Intent.ACTION_SEND) return null
+        if (action == Intent.ACTION_VIEW) {
+            return intent.data
+        }
+        // ACTION_SEND: Uri ada di EXTRA_STREAM.
+        @Suppress("DEPRECATION")
+        val stream = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        if (stream != null) return stream
+        @Suppress("DEPRECATION")
+        val list = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+        return list?.firstOrNull()
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        val uri = extractApkUri(intent)
+        if (uri != null) incomingApkUri.value = uri
+    }
 
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -111,7 +139,20 @@ class MainActivity : ComponentActivity() {
             IntentFilter(PackageInstallerHelper.ACTION_STATUS),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        setContent { PlaInstallerApp(onInstallStatusSetter = { onInstallStatus = it }) }
+        handleIncomingIntent(intent)
+        setContent {
+            PlaInstallerApp(
+                onInstallStatusSetter = { onInstallStatus = it },
+                incomingApkUri = incomingApkUri,
+                onIncomingConsumed = { incomingApkUri.value = null }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
     }
 
     override fun onDestroy() {
@@ -121,7 +162,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
+fun PlaInstallerApp(
+    onInstallStatusSetter: ((String) -> Unit) -> Unit,
+    incomingApkUri: State<Uri?> = mutableStateOf(null),
+    onIncomingConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
     val analyzer = remember { ApkAnalyzer(context) }
     val historyStore = remember { HistoryStore(context) }
@@ -145,6 +190,9 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
     var adbMessage by remember { mutableStateOf<String?>(null) }
     var pairCode by remember { mutableStateOf("") }
     var installUsedAdb by remember { mutableStateOf(false) }
+    // Bila menu Bongkar APK diketuk sebelum ada APK, pilih APK dulu,
+    // lalu langsung buka layar Bongkar sesudah analisis selesai.
+    var openBongkarAfterPick by remember { mutableStateOf(false) }
 
     // Muat ulang status ADB (murah, aman dari benang UI).
     val refreshAdb: () -> Unit = {
@@ -218,11 +266,10 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
         }
     }
 
-    // Pemilih file APK lewat Storage Access Framework (OpenDocument).
-    val pickApk = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    // Analisis satu Uri APK: salin ke cache internal, periksa, lalu
+    // tampilkan layar Hasil Pemeriksaan (atau layar Bongkar bila diminta).
+    // Dipakai pemilih file DAN intent APK dari aplikasi lain.
+    val analyzeUri: (Uri) -> Unit = { uri ->
         isAnalyzing = true
         error = null
         installMessage = null
@@ -244,15 +291,40 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
                 history = historyStore.load()
                 (context as? ComponentActivity)?.runOnUiThread {
                     isAnalyzing = false
-                    screen = Screen.REPORT
+                    screen = if (openBongkarAfterPick) Screen.BONGKAR else Screen.REPORT
+                    openBongkarAfterPick = false
                 }
             } catch (e: Exception) {
                 (context as? ComponentActivity)?.runOnUiThread {
                     isAnalyzing = false
+                    openBongkarAfterPick = false
                     error = "Gagal memeriksa APK: ${e.message}"
+                    screen = Screen.HOME
                 }
             }
         }.start()
+    }
+
+    // APK yang masuk dari aplikasi lain (ACTION_VIEW / ACTION_SEND):
+    // proses lewat state Activity supaya onNewIntent yang datang
+    // sesudah setContent tetap tertangani.
+    val incomingUri = incomingApkUri.value
+    LaunchedEffect(incomingUri) {
+        if (incomingUri != null) {
+            onIncomingConsumed()
+            analyzeUri(incomingUri)
+        }
+    }
+
+    // Pemilih file APK lewat Storage Access Framework (OpenDocument).
+    val pickApk = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) {
+            openBongkarAfterPick = false
+            return@rememberLauncherForActivityResult
+        }
+        analyzeUri(uri)
     }
 
     // Minta izin instalasi (REQUEST_INSTALL_PACKAGES) bila belum ada.
@@ -284,8 +356,44 @@ fun PlaInstallerApp(onInstallStatusSetter: ((String) -> Unit) -> Unit) {
                         onPick = { pickApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
                         onHistory = { history = historyStore.load(); screen = Screen.HISTORY },
                         onInstalled = { loadInstalledApps() },
-                        onAdb = { refreshAdb(); screen = Screen.ADB }
+                        onAdb = { refreshAdb(); screen = Screen.ADB },
+                        onHelp = { screen = Screen.HELP },
+                        onBongkar = {
+                            if (cachedFile != null && report != null) {
+                                screen = Screen.BONGKAR
+                            } else {
+                                openBongkarAfterPick = true
+                                pickApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+                            }
+                        }
                     )
+                    Screen.HELP -> HelpScreen(onBack = { screen = Screen.HOME })
+                    Screen.BONGKAR -> {
+                        val file = cachedFile
+                        val rep = report
+                        if (file != null && rep != null) {
+                            BongkarScreen(
+                                apkFile = file,
+                                report = rep,
+                                onBack = { screen = Screen.HOME },
+                                onReport = { screen = Screen.REPORT }
+                            )
+                        } else {
+                            // Belum ada APK: minta pengguna memilih dulu.
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Bongkar APK", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Belum ada APK yang dipilih. Pilih file APK dulu, lalu isi arsipnya akan ditampilkan di sini.")
+                                Button(
+                                    onClick = {
+                                        openBongkarAfterPick = true
+                                        pickApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(64.dp)
+                                ) { Text("Pilih File APK", style = MaterialTheme.typography.titleMedium) }
+                                OutlinedButton(onClick = { screen = Screen.HOME }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Kembali") }
+                            }
+                        }
+                    }
                     Screen.REPORT -> report?.let { rep ->
                         ReportScreen(
                             report = rep,
@@ -558,7 +666,9 @@ private fun HomeScreen(
     onPick: () -> Unit,
     onHistory: () -> Unit,
     onInstalled: () -> Unit,
-    onAdb: () -> Unit
+    onAdb: () -> Unit,
+    onHelp: () -> Unit,
+    onBongkar: () -> Unit
 ) {
     // Setiap menu punya kolomnya sendiri, tombol besar dan mudah ditekan (ala WhatsApp).
     Column(
@@ -612,7 +722,34 @@ private fun HomeScreen(
             subtitle = "Sambungkan ke ADB HP sendiri lewat debugging nirkabel, tanpa Shizuku",
             onClick = onAdb
         )
-        // Kolom 5 — Perlindungan.
+        // Menu 5 — Bongkar APK.
+        MenuRow(
+            title = "5. Bongkar APK",
+            subtitle = "Lihat isi arsip APK: daftar file, ukuran, dan isi teksnya",
+            onClick = onBongkar
+        )
+        // Bantuan (penjelasan lengkap Perlindungan dan arti warna pindah ke sini).
+        MenuRow(
+            title = "Bantuan",
+            subtitle = "Perlindungan dan arti warna status",
+            onClick = onHelp
+        )
+        // Satu baris singkat: status izin instalasi dan warna status.
+        Text(
+            if (canInstall) "Izin instalasi: sudah diizinkan ● HIJAU — siap diinstal."
+            else "Izin instalasi: belum diizinkan ● MERAH — aktifkan dulu di Pengaturan.",
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun HelpScreen(onBack: () -> Unit) {
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("Bantuan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Perlindungan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -623,7 +760,6 @@ private fun HomeScreen(
                 Text("• Nama installer tetap PLA Installer, tidak diubah menjadi Play Store. Sumber paket saat instalasi ditandai STORE (Android 12 ke atas), karena PLA Installer memang bertindak sebagai toko.", style = MaterialTheme.typography.bodyMedium)
             }
         }
-        // Kolom 6 — Arti warna status.
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Arti Warna Status", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -635,6 +771,168 @@ private fun HomeScreen(
                     style = MaterialTheme.typography.bodySmall, color = Color.Gray
                 )
             }
+        }
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Kembali") }
+    }
+}
+
+private fun formatSize(bytes: Long): String {
+    return when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+        else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+    }
+}
+
+@Composable
+private fun BongkarScreen(
+    apkFile: File,
+    report: SecurityReport,
+    onBack: () -> Unit,
+    onReport: () -> Unit
+) {
+    val context = LocalContext.current
+    val unpacker = remember { ApkUnpacker() }
+    var entries by remember { mutableStateOf<List<ApkEntry>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    var selectedName by remember { mutableStateOf<String?>(null) }
+    var selectedDetail by remember { mutableStateOf<String?>(null) }
+    var isLoadingDetail by remember { mutableStateOf(false) }
+
+    LaunchedEffect(apkFile) {
+        Thread {
+            try {
+                val list = unpacker.listEntries(apkFile)
+                (context as? ComponentActivity)?.runOnUiThread {
+                    entries = list
+                    isLoading = false
+                }
+            } catch (e: Exception) {
+                (context as? ComponentActivity)?.runOnUiThread {
+                    isLoading = false
+                    loadError = "Gagal membongkar APK: ${e.message}"
+                }
+            }
+        }.start()
+    }
+
+    val filtered = remember(entries, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) entries else entries.filter { it.name.lowercase().contains(q) }
+    }
+    val totalSize = entries.sumOf { it.size }
+    val dexCount = entries.count { it.name.endsWith(".dex") }
+    val soCount = entries.count { it.name.endsWith(".so") }
+
+    val showEntry: (ApkEntry) -> Unit = { entry ->
+        selectedName = entry.name
+        if (entry.isDirectory) {
+            selectedDetail = "Folder: ${entry.name}"
+        } else if (entry.name == "AndroidManifest.xml") {
+            selectedDetail = "AndroidManifest.xml adalah manifest biner, tidak ditampilkan mentah.\n" +
+                "Info yang sudah didecode dari hasil pemeriksaan:\n" +
+                "Paket: ${report.packageName}\n" +
+                "Aplikasi: ${report.appName}\n" +
+                "Versi: ${report.versionName ?: "-"} (${report.versionCode})\n" +
+                "Izin yang diminta: ${report.permissions.size} (berbahaya: ${report.dangerousCount})\n" +
+                "Tanda tangan: ${report.signerInfo}"
+        } else if (ApkUnpacker.isTextEntry(entry.name)) {
+            isLoadingDetail = true
+            selectedDetail = null
+            Thread {
+                try {
+                    val text = unpacker.readTextEntry(apkFile, entry.name)
+                    (context as? ComponentActivity)?.runOnUiThread {
+                        isLoadingDetail = false
+                        selectedDetail = if (text == null) {
+                            "File biner, ukuran ${formatSize(entry.size)}, tidak ditampilkan."
+                        } else if (text.isEmpty()) {
+                            "File teks kosong."
+                        } else {
+                            text
+                        }
+                    }
+                } catch (e: Exception) {
+                    (context as? ComponentActivity)?.runOnUiThread {
+                        isLoadingDetail = false
+                        selectedDetail = "File biner, ukuran ${formatSize(entry.size)}, tidak ditampilkan."
+                    }
+                }
+            }.start()
+        } else {
+            selectedDetail = "File biner, ukuran ${formatSize(entry.size)}, tidak ditampilkan."
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Bongkar APK", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "Daftar isi arsip APK apa adanya, bukan decompiler. " +
+                "Layar ini tidak bisa decompile kode Java.",
+            style = MaterialTheme.typography.bodySmall, color = Color.Gray
+        )
+        Text(
+            "File: ${report.fileName} (${formatSize(report.fileSizeBytes)})",
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold
+        )
+        if (isLoading) {
+            CircularProgressIndicator()
+            Text("Membaca isi APK…", style = MaterialTheme.typography.bodyMedium)
+        }
+        loadError?.let { Text(it, color = Color.Red) }
+        if (!isLoading && loadError == null) {
+            InfoCard(
+                "Ringkasan",
+                "Jumlah file: ${entries.size}\n" +
+                    "Total ukuran: ${formatSize(totalSize)}\n" +
+                    "File classes.dex: $dexCount\n" +
+                    "File .so (pustaka native): $soCount"
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Cari nama file") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            selectedName?.let { name ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F5F5))) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                        if (isLoadingDetail) {
+                            CircularProgressIndicator()
+                        } else {
+                            selectedDetail?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+            Text(
+                if (query.isBlank()) "Menampilkan ${filtered.size} entri, diurutkan berdasarkan path."
+                else "Menampilkan ${filtered.size} dari ${entries.size} entri.",
+                style = MaterialTheme.typography.bodySmall, color = Color.Gray
+            )
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(filtered) { entry ->
+                    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = { showEntry(entry) })) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(entry.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "${formatSize(entry.size)} • terkompresi ${formatSize(entry.compressedSize)} • ${entry.methodLabel}",
+                                style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f).height(56.dp)) { Text("Kembali") }
+            OutlinedButton(onClick = onReport, modifier = Modifier.weight(1f).height(56.dp)) { Text("Hasil Pemeriksaan") }
         }
     }
 }

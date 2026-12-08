@@ -17,9 +17,44 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+            enableV4Signing = true
+        }
+        // Kunci rilis TETAP yang sama dengan pla-Manager / TTS 2:
+        // dibaca dari environment yang diisi workflow dari secret repo
+        // (PLA_KEYSTORE_BASE64 didekode menjadi PLA_KEYSTORE_FILE di CI).
+        // Bila env tidak ada, rilis jatuh ke kunci debug seperti dulu,
+        // jadi build tidak pernah gagal hanya karena kunci belum ada.
+        create("plaRelease") {
+            val keystorePath = System.getenv("PLA_KEYSTORE_FILE")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("PLA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PLA_KEY_ALIAS")
+                keyPassword = System.getenv("PLA_KEY_PASSWORD") ?: System.getenv("PLA_KEYSTORE_PASSWORD")
+            }
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+            enableV4Signing = true
+        }
+    }
+
     buildTypes {
+        // Rilis compact: R8 membuang kode dan resource yang tidak
+        // terpakai saja. Semua fitur dijaga proguard-rules.pro, jadi
+        // tidak ada menu atau kemampuan yang hilang.
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = if (System.getenv("PLA_KEYSTORE_FILE").isNullOrBlank())
+                signingConfigs.getByName("debug")
+            else
+                signingConfigs.getByName("plaRelease")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

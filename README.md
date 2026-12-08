@@ -60,15 +60,31 @@ Dibuat dengan Kotlin + Jetpack Compose, minSdk 26, targetSdk 34. Bahasa UI: Indo
    sidik jari signer, dan penilaian sehat atau perlu diperiksa beserta
    alasannya. Ada tombol **Buka Aplikasi** bila aplikasi bisa dibuka,
    dan tombol **Muat Ulang** untuk memuat ulang daftar.
-6. **Perlindungan** — kartu di Beranda yang menjelaskan perlindungan
-   aplikasi ini: memakai PackageInstaller resmi dari Android, setiap
+6. **Bantuan** — penjelasan lengkap Perlindungan dan arti warna status
+   pindah ke layar Bantuan (menu kecil di Beranda), supaya Beranda
+   bersih: hanya satu baris singkat tentang status izin instalasi.
+   Isinya sama: memakai PackageInstaller resmi dari Android, setiap
    instalasi selalu meminta persetujuan pengguna di layar sistem
    (tidak ada instalasi diam-diam), APK selalu diperiksa dulu sebelum
    dipasang, dan sumber instalasi selalu ditampilkan apa adanya.
    Nama installer tetap PLA Installer, tidak diubah menjadi Play Store;
    sumber paket saat instalasi ditandai STORE (Android 12 ke atas),
    karena PLA Installer memang bertindak sebagai toko.
-7. **Sambungan ADB (tanpa Shizuku)** — menu baru untuk menyambungkan
+7. **Buka APK dari aplikasi lain** — PLA Installer muncul di pilihan
+   saat membuka file APK dari aplikasi lain (intent `ACTION_VIEW` dan
+   `ACTION_SEND`, scheme `file`/`content`, pola `*.apk`). APK yang
+   masuk langsung disalin ke cache internal dan diperiksa seperti
+   memilih file, lalu layar Hasil Pemeriksaan langsung tampil.
+8. **Bongkar APK** — menu 5 di Beranda. Menampilkan daftar lengkap isi
+   arsip APK apa adanya (nama path lengkap, ukuran asli, ukuran
+   terkompresi, metode STORED/DEFLATED), ringkasan (jumlah file, total
+   ukuran, jumlah `classes.dex`, jumlah file `.so`), kolom cari, dan
+   isi teks entri teks (`.txt`, `.json`, `.properties`, `.MF`, `.xml`).
+   `AndroidManifest.xml` (biner) tidak ditampilkan mentah — yang
+   ditampilkan info yang sudah didecode dari hasil pemeriksaan.
+   Jujur: ini daftar isi arsip, bukan decompiler, dan tidak bisa
+   decompile kode Java.
+9. **Sambungan ADB (tanpa Shizuku)** — menu baru untuk menyambungkan
    PLA Installer ke ADB HP sendiri lewat debugging nirkabel, dengan
    pola yang sama seperti Pemisah Suara Mode Lanjutan di repo
    pla-Manager (Shizuku TIDAK dipakai; hanya ADB bawaan lewat
@@ -87,9 +103,9 @@ Dibuat dengan Kotlin + Jetpack Compose, minSdk 26, targetSdk 34. Bahasa UI: Indo
    PLA Installer tidak mengubah nama installer menjadi Play Store
    secara diam-diam, tidak menonaktifkan Play Protect, dan tidak
    memasang tanpa persetujuan pengguna.
-8. **UI** — Jetpack Compose, 5 layar dalam satu `MainActivity`:
+10. **UI** — Jetpack Compose, 7 layar dalam satu `MainActivity`:
    Beranda (pilih APK) → Hasil Pemeriksaan Keamanan → Riwayat →
-   Aplikasi Terinstal → Sambungan ADB.
+   Aplikasi Terinstal → Sambungan ADB → Bantuan → Bongkar APK.
 
 ## Tampilan: mudah disentuh ala WhatsApp & indikator merah/hijau
 
@@ -132,23 +148,67 @@ cd pla-installer
 # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Untuk release (tanpa signing, perlu konfigurasi keystore sendiri):
+## Versi rilis (compact)
+
+Build rilis (`assembleRelease`) memakai R8: `isMinifyEnabled = true`
+dan `isShrinkResources = true`, jadi APK rilis lebih kecil dari APK
+debug karena hanya kode dan resource yang tidak terpakai yang dibuang.
+Tidak ada fitur yang dihapus: `proguard-rules.pro` menjaga semua kelas
+aplikasi (Compose, libadb-android, Conscrypt, ADB, PackageInstaller,
+model, pemeriksaan keamanan, dan pembongkar APK).
+
+Rilis ditandatangani dengan kunci yang **sama persis** seperti
+pla-Manager / TTS 2, lewat `signingConfig plaRelease` di
+`app/build.gradle.kts` yang membaca keystore dari environment
+(`PLA_KEYSTORE_FILE`, `PLA_KEYSTORE_PASSWORD`, `PLA_KEY_ALIAS`,
+`PLA_KEY_PASSWORD`). Di GitHub Actions, keystore didekode dari secret
+repo `PLA_KEYSTORE_BASE64` sebelum build.
+
+> **Penting — secret kunci belum ada di repo ini:** saat ini repo
+> `anwarlutfi58-cmd/pla-installer` punya **0 secret** (dicek langsung
+> lewat GitHub API). Repo pla-Manager dan tts2 masing-masing punya 7
+> secret yang sama namanya, termasuk `PLA_KEYSTORE_BASE64`,
+> `PLA_KEYSTORE_PASSWORD`, `PLA_KEY_ALIAS`, dan `PLA_KEY_PASSWORD`.
+> Isi secret tidak pernah ditampilkan GitHub kepada siapa pun, jadi
+> isinya tidak bisa disalin antar repo lewat API — tidak ada keystore
+> baru yang dibuat. Selama secret itu belum ada di pla-installer,
+> build rilis tetap jalan, tapi memakai **kunci debug sebagai
+> fallback** — tanda tangannya belum sama dengan pla-Manager / TTS 2.
+> Supaya tanda tangan benar-benar sama, Bos harus menambahkan secret
+> yang sama dari repo pla-Manager ke repo pla-installer:
+> GitHub → repo pla-installer → Settings → Secrets and variables →
+> Actions → New repository secret, tambahkan keempat secret ini
+> dengan nilai yang sama persis seperti di repo pla-Manager:
+> `PLA_KEYSTORE_BASE64`, `PLA_KEYSTORE_PASSWORD`, `PLA_KEY_ALIAS`,
+> `PLA_KEY_PASSWORD`. Jangan membuat keystore baru. Sesudah secret
+> ditambahkan, push berikutnya otomatis membangun rilis dengan kunci
+> yang sama. Nilai secret tidak pernah bisa dibaca atau disalin oleh
+> siapa pun dari GitHub — hanya namanya yang bisa dicek.
+
+Untuk release lokal (tanpa secret, memakai kunci debug sebagai fallback):
 
 ```bash
 ./gradlew assembleRelease
+# APK hasil build:
+# app/build/outputs/apk/release/app-release.apk
 ```
 
 ### Build otomatis oleh robot GitHub (tanpa perlu build di komputer sendiri)
 
 Setiap push ke cabang `main` menjalankan workflow **Android CI**
 (`.github/workflows/android.yml`): robot GitHub menyiapkan JDK 17 +
-Android SDK, menjalankan `./gradlew assembleDebug`, lalu mengunggah
-`app-debug.apk` sebagai artifact bernama **app-debug**. Caranya:
+Android SDK, mendekode keystore rilis dari secret bila ada,
+menjalankan `./gradlew assembleDebug assembleRelease`, lalu mengunggah
+dua artifact: `app-debug.apk` (artifact **app-debug**) dan
+`app-release.apk` yang compact (artifact **app-release**). Caranya:
 
 1. Buka repo di GitHub → tab **Actions** → pilih run **Android CI**
-   terbaru → bila hijau, unduh artifact **app-debug**.
-2. Di dalam artifact ada `app-debug.apk`, siap dipasang di perangkat
-   Android (min. Android 8.0 / API 26).
+   terbaru → bila hijau, unduh artifact **app-debug** atau
+   **app-release**.
+2. Di dalam artifact ada `app-debug.apk` / `app-release.apk`, siap
+   dipasang di perangkat Android (min. Android 8.0 / API 26).
+   Untuk pemakaian sehari-hari, pakai **app-release** (lebih kecil);
+   **app-debug** untuk memeriksa bila rilis bermasalah.
 
 > **Catatan status build:** lihat `BUILD_STATUS.md` untuk status build
 > terakhir (🟢 hijau = sudah lolos dan siap diunduh, 🔴 merah = belum lolos

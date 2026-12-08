@@ -40,14 +40,25 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.PLAInstaller">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Membuka file APK dari aplikasi lain (bagikan / buka dengan). -->
+            <!-- Membuka file APK dari aplikasi lain (bagikan / buka dengan).
+                 scheme file/content + pathPattern *.apk supaya PLA Installer
+                 muncul di pilihan saat membuka APK dari aplikasi lain. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" android:mimeType="application/vnd.android.package-archive" android:pathPattern=".*\\.apk" />
+                <data android:scheme="content" android:mimeType="application/vnd.android.package-archive" android:pathPattern=".*\\.apk" />
+            </intent-filter>
+            <!-- Menerima APK yang dibagikan dari aplikasi lain. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/vnd.android.package-archive" />
             </intent-filter>
