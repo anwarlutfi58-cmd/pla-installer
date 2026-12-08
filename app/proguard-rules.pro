@@ -41,5 +41,17 @@
 }
 
 # Jangan beri peringatan untuk pustaka yang memang tidak dipakai penuh.
+# R8 menggagalkan build bila menemukan kelas yang dirujuk pustaka
+# tapi tidak ada di classpath Android (mis. referensi internal
+# libadb-android / Conscrypt ke sun.*, dalvik.*, libcore.*).
 -dontwarn java.lang.invoke.**
 -dontwarn kotlin.**
+-dontwarn sun.**
+-dontwarn javax.annotation.**
+-dontwarn javax.inject.**
+-dontwarn dalvik.**
+-dontwarn libcore.**
+-dontwarn com.android.internal.**
+-dontwarn org.apache.http.**
+-dontwarn org.bouncycastle.**
+-dontwarn com.google.common.**
