@@ -157,12 +157,15 @@ Tidak ada fitur yang dihapus: `proguard-rules.pro` menjaga semua kelas
 aplikasi (Compose, libadb-android, Conscrypt, ADB, PackageInstaller,
 model, pemeriksaan keamanan, dan pembongkar APK).
 
-Rilis ditandatangani dengan kunci yang **sama persis** seperti
-pla-Manager / TTS 2, lewat `signingConfig plaRelease` di
+Rilis ditandatangani lewat `signingConfig plaRelease` di
 `app/build.gradle.kts` yang membaca keystore dari environment
 (`PLA_KEYSTORE_FILE`, `PLA_KEYSTORE_PASSWORD`, `PLA_KEY_ALIAS`,
-`PLA_KEY_PASSWORD`). Di GitHub Actions, keystore didekode dari secret
-repo `PLA_KEYSTORE_BASE64` sebelum build.
+`PLA_KEY_PASSWORD`) — pola yang sama seperti pla-Manager / TTS 2.
+Di GitHub Actions, keystore didekode dari secret repo
+`PLA_KEYSTORE_BASE64` sebelum build. Ukuran terverifikasi di run hijau
+48046328793 (2026-12-08): `app-debug.apk` 21.421.065 byte,
+`app-release.apk` 13.390.926 byte — rilis 37,5% lebih kecil
+(hemat 8.030.139 byte).
 
 > **Penting — secret kunci belum ada di repo ini:** saat ini repo
 > `anwarlutfi58-cmd/pla-installer` punya **0 secret** (dicek langsung

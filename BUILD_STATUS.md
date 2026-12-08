@@ -6,17 +6,35 @@
 > Actions (robot GitHub yang membungkus aplikasi — bukan komputer penulis
 > kode).
 
-- **Tanggal hijau:** 2026-12-08 (run selesai 2026-12-07T23:10:46Z)
-- **Run GitHub Actions:** Android CI, run 47941270690,
-  commit `8bb52e4d8de0f458b297705bfa34816f63f0b49c`, cabang `main`,
+- **Tanggal hijau:** 2026-12-08 (run selesai 2026-12-08T11:10:43Z)
+- **Run GitHub Actions:** Android CI, run 48046328793,
+  commit `4e6450161c7688453ee3c005652a3a4714d9c715`, cabang `main`,
   kesimpulan `success` — semua langkah berhasil, termasuk
-  "Build APK debug" dan "Unggah APK debug".
-- **Artifact:** `app-debug` (id 16113482941), ukuran 9.097.402 byte
-  (arsip zip berisi `app-debug.apk`), dibuat 2026-12-07T23:10:38Z,
-  kedaluwarsa 2027-03-07. Unduh dari tab **Actions** repo
-  `anwarlutfi58-cmd/pla-installer`, run di atas, bagian Artifacts.
-- **Perintah build di workflow:** `./gradlew assembleDebug`
-  (Gradle 8.7, JDK 17, Android SDK 34).
+  "Build APK debug", "Build APK release", "Unggah APK debug",
+  dan "Unggah APK release".
+- **Artifact debug:** `app-debug` (id 16161855605), arsip zip
+  16.179.290 byte berisi `app-debug.apk` 21.421.065 byte.
+- **Artifact rilis (compact):** `app-release` (id 16160617860), arsip
+  zip 8.216.198 byte berisi `app-release.apk` 13.390.926 byte —
+  37,5% lebih kecil dari debug (hemat 8.030.139 byte) berkat R8
+  (`isMinifyEnabled = true`, `isShrinkResources = true`). Tidak ada
+  fitur yang dihapus; `proguard-rules.pro` menjaga semua kelas
+  aplikasi (Compose, libadb-android, Conscrypt, ADB, PackageInstaller,
+  model, pemeriksaan keamanan, pembongkar APK).
+- **Kunci rilis:** build rilis memakai **kunci debug sebagai fallback**
+  (bukan kunci pla-Manager / TTS 2). Repo pla-installer punya **0 secret**
+  (dicek langsung lewat GitHub API); secret `PLA_KEYSTORE_BASE64` dkk.
+  ada di pla-Manager dan tts2 (7 secret tiap repo), tapi isi secret
+  tidak pernah ditampilkan GitHub sehingga tidak bisa disalin lewat API.
+  Supaya tanda tangan benar-benar sama, Bos harus menambahkan keempat
+  secret yang sama (`PLA_KEYSTORE_BASE64`, `PLA_KEYSTORE_PASSWORD`,
+  `PLA_KEY_ALIAS`, `PLA_KEY_PASSWORD`) ke repo pla-installer — lihat
+  README bagian "Versi rilis (compact)". Workflow sudah siap memakai
+  kunci itu begitu secret ditambahkan.
+- **Perintah build di workflow:** `./gradlew assembleDebug` lalu
+  `./gradlew assembleRelease` (Gradle 8.7, JDK 17, Android SDK 34).
+  Heap Gradle dinaikkan ke 4 GB (`gradle.properties`) karena R8
+  kehabisan memori pada 768 MiB — lihat riwayat merah di bawah.
 
 ## Yang sudah lengkap (bukan kerangka)
 
@@ -49,14 +67,44 @@ maupun `.xml`, dan semua file Kotlin seimbang kurungnya.
   akan gagal di tahap link resource. Sudah ditambahkan 2026-12-08.
 - ✅ Workflow build otomatis GitHub Actions
   (`.github/workflows/android.yml`): setiap push ke `main` menjalankan
-  `./gradlew assembleDebug` di robot GitHub dan mengunggah
-  `app-debug.apk` sebagai artifact. Inilah yang membungkus aplikasi —
-  bukan komputer penulis kode.
+  `./gradlew assembleDebug` dan `./gradlew assembleRelease` di robot
+  GitHub dan mengunggah `app-debug.apk` dan `app-release.apk` sebagai
+  artifact. Inilah yang membungkus aplikasi — bukan komputer penulis kode.
+- ✅ Beranda bersih (2026-12-08): kartu "Perlindungan" dan "Arti Warna
+  Status" dihapus dari Beranda; penjelasan lengkapnya pindah ke layar
+  Bantuan baru. Beranda tinggal: banner status, tombol Pilih File APK,
+  menu 1–5 (Riwayat, Aplikasi Terinstal, Sambungan ADB, Bongkar APK),
+  menu Bantuan, dan satu baris singkat status izin instalasi.
+- ✅ Muncul di pilihan saat membuka APK dari aplikasi lain (2026-12-08):
+  intent-filter ACTION_VIEW (scheme file/content, pola `*.apk`,
+  BROWSABLE) dan ACTION_SEND di manifest, `launchMode="singleTop"`,
+  `onCreate` + `onNewIntent` membaca Uri APK dan langsung menganalisisnya
+  seperti memilih file, lalu tampil layar Hasil Pemeriksaan.
+- ✅ Menu Bongkar APK (2026-12-08): `ApkUnpacker` membaca APK sebagai
+  arsip ZIP — daftar lengkap semua entri (nama path asli, ukuran asli,
+  ukuran terkompresi, metode STORED/DEFLATED), ringkasan (jumlah file,
+  total ukuran, jumlah classes.dex, jumlah .so), kolom cari, isi teks
+  entri teks (maks. 200 KB), info decode untuk AndroidManifest.xml
+  (biner), dan penanda jujur bahwa ini bukan decompiler.
+- ✅ Rilis compact (2026-12-08): R8 + shrinkResources, signingConfig
+  `plaRelease` pola pla-Manager (secret `PLA_KEYSTORE_BASE64` dkk.,
+  fallback kunci debug bila secret belum ada), heap Gradle 4 GB.
 
 ## Riwayat merah yang sudah diperbaiki (untuk arsip)
 
-Tiga kegagalan run GitHub Actions sebelum hijau, semuanya sudah diperbaiki
+Kegagalan run GitHub Actions sebelum hijau, semuanya sudah diperbaiki
 di kode/workflow:
+
+4. **Run 48037953405 dan 48039258205 (commit `27174232` dan `17dadd51`,
+   2026-12-08):** langkah "Build APK release" gagal saat
+   `minifyReleaseWithR8` — daemon Gradle berhenti karena "JVM garbage
+   collector is thrashing": heap di `gradle.properties` hanya 768 MiB,
+   sedangkan R8 butuh jauh lebih besar. Bukan salah kode dan bukan
+   salah aturan ProGuard (langkah "Build APK debug" hijau di run yang
+   sama). Diperbaiki dengan menaikkan heap menjadi `-Xmx4096m`
+   (`gradle.properties`, commit `4e645016`), ditambah aturan
+   `-dontwarn` untuk pustaka (libadb-android, Conscrypt, `sun.*`,
+   `dalvik.*`, `libcore.*`). Run berikutnya (48046328793) hijau.
 
 1. **Run 47939498732 (commit `0dafc01`):** langkah "Siapkan Android SDK"
    gagal — `android-actions/setup-android@v3` memakai paket default
@@ -107,9 +155,10 @@ benar-benar baru agar berlaku penuh.
 ## Cara mengunduh APK (sudah hijau)
 
 Buka tab **Actions** di repo GitHub `anwarlutfi58-cmd/pla-installer`,
-pilih run **Android CI** 47941270690 (commit `8bb52e4`), unduh artifact
-**`app-debug`** — di dalamnya ada `app-debug.apk` yang siap dicoba di
-perangkat Android (min. Android 8.0).
+pilih run **Android CI** 48046328793 (commit `4e64501`), unduh artifact
+**`app-release`** (dipakai sehari-hari, lebih kecil) atau **`app-debug`**
+— di dalamnya ada `app-release.apk` / `app-debug.apk` yang siap dicoba
+di perangkat Android (min. Android 8.0).
 
 **Alternatif:** build di mesin normal (PC/laptop, atau Android Studio) —
 di sana `./gradlew assembleDebug` tidak terhalang sandbox seperti di sini.
