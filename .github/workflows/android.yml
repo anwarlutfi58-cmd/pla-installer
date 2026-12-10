@@ -1,32 +1,23 @@
-# Build otomatis aplikasi Android oleh robot GitHub (GitHub Actions).
-# Setiap push ke cabang main (dan setiap pull request) akan:
-#   1. Menyiapkan JDK 17 + Android SDK
-#   2. Mendekode keystore rilis dari secret PLA_KEYSTORE_BASE64 bila ada
-#      (bila belum ada, rilis memakai kunci debug sebagai fallback)
-#   3. Menjalankan ./gradlew assembleDebug assembleRelease
-#   4. Mengunggah app-debug.apk (artifact app-debug) dan
-#      app-release.apk yang compact (artifact app-release)
-# Status hijau/merah terlihat di tab Actions repo dan pada badge di README.
-# Tidak ada proses build yang dijalankan di komputer penulis kode.
-#
-# Catatan: langkah setup-android@v3 DITARIK karena gagal — paket default-nya
-# ("tools") sudah tidak ada lagi di repositori Android SDK, sehingga
-# sdkmanager keluar dengan kode 1 ("Failed to find package 'tools'").
-# Sebagai gantinya dipakai SDK yang sudah terpasang di runner ubuntu-latest
-# dan paket yang dibutuhkan dipasang eksplisit dengan sdkmanager.
+# Build otomatis PLA Installer oleh GitHub Actions.
+# Setiap push ke main: SATU APK release saja (tanpa debug), ditandatangani
+# kunci PLA resmi dari secret, sidik jari diverifikasi, lalu diterbitkan
+# sebagai GitHub Release untuk katalog PLA Store.
+# Versi naik otomatis: versionCode = 10000 + run_number,
+# versionName = 1.0.<run_number>.
 
 name: Android CI
 
 on:
   push:
     branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    name: Build debug dan release APK
+    name: Build release APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout kode
@@ -54,60 +45,72 @@ jobs:
       - name: Beri izin eksekusi gradlew
         run: chmod +x gradlew
 
-      # Kunci rilis TETAP (sama dengan pla-Manager / TTS 2): keystore
-      # disimpan sebagai secret repo PLA_KEYSTORE_BASE64, didekode ke
-      # berkas sementara runner. Bila secret belum ada di repo ini,
-      # langkah ini TIDAK menggagalkan build: rilis jatuh ke kunci
-      # debug (lihat app/build.gradle.kts, signingConfig plaRelease).
-      - name: Decode release keystore (bila secret ada)
+      - name: Decode release keystore (wajib, gagal keras bila secret kosong)
         env:
           PLA_KEYSTORE_BASE64: ${{ secrets.PLA_KEYSTORE_BASE64 }}
+          PLA_KEYSTORE_PASSWORD: ${{ secrets.PLA_KEYSTORE_PASSWORD }}
+          PLA_KEY_ALIAS: ${{ secrets.PLA_KEY_ALIAS }}
+          PLA_KEY_PASSWORD: ${{ secrets.PLA_KEY_PASSWORD }}
         shell: bash
         run: |
-          if [ -z "$PLA_KEYSTORE_BASE64" ]; then
-            echo "Secret PLA_KEYSTORE_BASE64 belum ada di repo ini — rilis memakai kunci debug sebagai fallback."
-          else
-            printf '%s' "$PLA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/pla-installer-release.keystore"
-            echo "Keystore rilis didekode dari secret."
-            ls -la "$RUNNER_TEMP/pla-installer-release.keystore"
-          fi
+          for NAMA in PLA_KEYSTORE_BASE64 PLA_KEYSTORE_PASSWORD PLA_KEY_ALIAS PLA_KEY_PASSWORD; do
+            if [ -z "${!NAMA}" ]; then
+              echo "Secret $NAMA belum terpasang — build dihentikan, tidak ada fallback kunci debug." >&2
+              exit 1
+            fi
+          done
+          printf '%s' "$PLA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/pla-release.p12"
+          echo "Keystore rilis didekode dari secret."
 
-      # Debug dan rilis dipisah menjadi dua langkah supaya bila satu
-      # gagal, langsung kelihatan langkah mana yang gagal.
-      - name: Build APK debug
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Build APK release
+      - name: Build APK release (satu-satunya artefak)
         shell: bash
+        env:
+          PLA_KEYSTORE_FILE: ${{ runner.temp }}/pla-release.p12
+          PLA_KEYSTORE_PASSWORD: ${{ secrets.PLA_KEYSTORE_PASSWORD }}
+          PLA_KEY_ALIAS: ${{ secrets.PLA_KEY_ALIAS }}
+          PLA_KEY_PASSWORD: ${{ secrets.PLA_KEY_PASSWORD }}
         run: |
-          if [ -f "$RUNNER_TEMP/pla-installer-release.keystore" ]; then
-            export PLA_KEYSTORE_FILE="$RUNNER_TEMP/pla-installer-release.keystore"
-            export PLA_KEYSTORE_PASSWORD="${{ secrets.PLA_KEYSTORE_PASSWORD }}"
-            export PLA_KEY_ALIAS="${{ secrets.PLA_KEY_ALIAS }}"
-            export PLA_KEY_PASSWORD="${{ secrets.PLA_KEY_PASSWORD }}"
-            echo "Membangun rilis dengan kunci dari secret (sama seperti pla-Manager)."
-          else
-            echo "Membangun rilis dengan kunci debug (fallback, secret kunci belum ada)."
-          fi
-          ./gradlew assembleRelease --stacktrace
-
-      - name: Tampilkan ukuran APK
-        shell: bash
-        run: |
-          ls -l app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release.apk
-          echo "Ukuran debug: $(stat -c%s app/build/outputs/apk/debug/app-debug.apk) byte"
+          export PLA_VERSION_CODE=$((10000 + GITHUB_RUN_NUMBER))
+          export PLA_VERSION_NAME="1.0.$GITHUB_RUN_NUMBER"
+          echo "Versi PLA Installer: $PLA_VERSION_NAME (versionCode $PLA_VERSION_CODE)"
+          ./gradlew assembleRelease --stacktrace --no-daemon
+          ls -l app/build/outputs/apk/release/app-release.apk
           echo "Ukuran release: $(stat -c%s app/build/outputs/apk/release/app-release.apk) byte"
 
-      - name: Unggah APK debug
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name: Verifikasi sidik jari sertifikat penandatangan
+        shell: bash
+        run: |
+          APKSIGNER=$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | sort -V | tail -1)
+          SIDIK=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk \
+            | grep -i "SHA-256 digest" | head -1 | awk '{print $NF}' | tr '[:lower:]' '[:upper:]')
+          WAJIB="3CF4FFF173AF5E17D9F318F3B871E056227BA1CABA543FEF25E7A351E113C28F"
+          echo "Sidik jari APK: $SIDIK"
+          if [ "$SIDIK" != "$WAJIB" ]; then
+            echo "Sidik jari tidak cocok dengan kunci PLA resmi — build dihentikan." >&2
+            exit 1
+          fi
 
-      - name: Unggah APK release
+      - name: Unggah APK release (satu artefak)
         uses: actions/upload-artifact@v4
         with:
-          name: app-release
+          name: PLA-Installer
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+
+      - name: Terbitkan GitHub Release untuk katalog PLA Store
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          ASET="PLA-Installer-$TAG.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$ASET"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASET" --clobber
+            gh release edit "$TAG" --title "PLA Installer $TAG" --notes-file CATATAN-RILIS.md
+          else
+            gh release create "$TAG" "$ASET" \
+              --title "PLA Installer $TAG" \
+              --notes-file CATATAN-RILIS.md
+          fi
