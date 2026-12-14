@@ -47,8 +47,11 @@ class PackageInstallerHelper(private val context: Context) {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             // Jujur: PLA Installer bertindak sebagai toko, jadi sumber paket ditandai STORE.
             // Nama installer tetap id.pla.installer, tidak diubah menjadi Play Store.
+            // setPackageSource baru ada di API 33.
             params.setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
         }
         val sessionId = installer.createSession(params)
