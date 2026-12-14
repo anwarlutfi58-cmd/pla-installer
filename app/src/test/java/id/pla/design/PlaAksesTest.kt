@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,7 +78,7 @@ class PlaAksesTest {
     fun barisMenuSatuPerhentianBerlabelTindakan() {
         tampilkanLayarUji()
         val baris = composeRule
-            .onNodeWithContentDescription("Bantuan, Cara memakai")
+            .onNode(hasContentDescription("Bantuan, Cara memakai"))
             .assertIsDisplayed()
             .assertHasClickAction()
         val config = baris.fetchSemanticsNode().config
@@ -96,7 +97,7 @@ class PlaAksesTest {
     fun statusPentingDiumumkanSopan() {
         tampilkanLayarUji()
         val status = composeRule
-            .onNodeWithContentDescription("Terpasang")
+            .onNode(hasContentDescription("Terpasang"))
             .assertIsDisplayed()
         assertEquals(
             LiveRegionMode.Polite,
@@ -108,7 +109,7 @@ class PlaAksesTest {
     fun kemajuanBisaDitanyaPersennya() {
         tampilkanLayarUji()
         val kemajuan = composeRule
-            .onNodeWithContentDescription("Kemajuan unduhan PLA Store")
+            .onNode(hasContentDescription("Kemajuan unduhan PLA Store"))
             .assertIsDisplayed()
         val config = kemajuan.fetchSemanticsNode().config
         assertEquals(
@@ -124,23 +125,23 @@ class PlaAksesTest {
     @Test
     fun keadaanDiterbitkanTerpisahDariLabel() {
         tampilkanLayarUji()
-        val versi = composeRule.onNodeWithContentDescription("Versi")
+        val versi = composeRule.onNode(hasContentDescription("Versi"))
         assertEquals(
             "1.0.1",
             versi.fetchSemanticsNode().config[
                 SemanticsProperties.StateDescription
             ]
         )
-        val tersambung = composeRule.onNodeWithContentDescription("Tersambung")
+        val tersambung = composeRule.onNode(hasContentDescription("Tersambung"))
         assertEquals(
             "Ya",
             tersambung.fetchSemanticsNode().config[
                 SemanticsProperties.StateDescription
             ]
         )
-        composeRule.onNodeWithContentDescription("Saya paham").assertIsOn()
+        composeRule.onNode(hasContentDescription("Saya paham")).assertIsOn()
         composeRule
-            .onNodeWithContentDescription("Memuat daftar aplikasi")
+            .onNode(hasContentDescription("Memuat daftar aplikasi"))
             .assertIsDisplayed()
     }
 
