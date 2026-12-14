@@ -114,38 +114,37 @@ class InstalledAppsChecker(private val context: Context) {
         var healthy = true
         if (!isEnabled) {
             healthy = false
-            reasons.add("Aplikasi nonaktif — aktifkan dulu di Pengaturan perangkat bila ingin dipakai.")
+            reasons.add("Nonaktif, aktifkan di Pengaturan")
         } else {
-            reasons.add("Aplikasi aktif.")
+            reasons.add("Aktif")
         }
         if (!canLaunch) {
             healthy = false
-            reasons.add("Aplikasi tidak bisa dibuka — tidak ada layar utama yang bisa diluncurkan.")
+            reasons.add("Tidak bisa dibuka")
         } else {
-            reasons.add("Aplikasi bisa dibuka.")
+            reasons.add("Bisa dibuka")
         }
         if (sourceLabel == "Tidak diketahui" && dangerousCount >= 3) {
             healthy = false
             reasons.add(
-                "Sumber instalasi tidak diketahui dan aplikasi meminta $dangerousCount izin " +
-                    "berbahaya — periksa dulu sumber aslinya sebelum memakai aplikasi ini."
+                "Sumber tidak diketahui, $dangerousCount izin berbahaya"
             )
         } else if (sourceLabel == "Tidak diketahui") {
-            reasons.add("Sumber instalasi tidak diketahui — pastikan Anda mengenal sumber aplikasi ini.")
+            reasons.add("Sumber tidak diketahui")
         } else {
-            reasons.add("Sumber instalasi: $sourceLabel.")
+            reasons.add("Sumber: $sourceLabel")
         }
         if (dangerousCount == 0) {
-            reasons.add("Tidak meminta izin berbahaya yang dikenal.")
+            reasons.add("Tidak ada izin berbahaya dikenal")
         } else {
-            reasons.add("Meminta $dangerousCount izin berbahaya dari total ${permissions.size} izin.")
+            reasons.add("$dangerousCount izin berbahaya dari ${permissions.size} izin")
         }
         if (signerInfo.contains("tidak diketahui", ignoreCase = true) ||
             signerInfo.contains("tidak tersedia", ignoreCase = true)
         ) {
-            reasons.add("Tanda tangan (signer) aplikasi tidak dapat diverifikasi.")
+            reasons.add("Tanda tangan tidak terverifikasi")
         } else {
-            reasons.add("Tanda tangan aplikasi terbaca: $signerInfo.")
+            reasons.add("Tanda tangan terbaca")
         }
 
         return InstalledAppInfo(
@@ -213,7 +212,7 @@ class InstalledAppsChecker(private val context: Context) {
                 val md = MessageDigest.getInstance("SHA-256")
                 val fp = md.digest(first.toByteArray())
                     .joinToString("") { "%02x".format(it) }
-                "Tersedia (${certs.size} signer), sidik jari SHA-256: ${fp.take(16)}…"
+                "Terbaca, SHA-256 ${fp.take(16)}…"
             }
         } catch (e: Exception) {
             "Tidak dapat dibaca: ${e.message}"

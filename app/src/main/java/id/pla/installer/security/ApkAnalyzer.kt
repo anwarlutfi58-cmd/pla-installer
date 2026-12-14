@@ -101,33 +101,33 @@ class ApkAnalyzer(private val context: Context) {
             score += (PermissionRisk.lookup(p.name)?.weight ?: 1) * 5
         }
         if (veryDangerous.isNotEmpty()) {
-            reasons.add("Meminta ${veryDangerous.size} izin sangat berbahaya: ${veryDangerous.joinToString(", ")}.")
+            reasons.add("${veryDangerous.size} izin sangat berbahaya")
         }
         if (dangerous.isNotEmpty()) {
-            reasons.add("Meminta ${dangerous.size} izin berbahaya dari total ${requested.size} izin.")
+            reasons.add("${dangerous.size} izin berbahaya dari ${requested.size} izin")
         } else {
-            reasons.add("Tidak meminta izin berbahaya yang dikenal.")
+            reasons.add("Tidak ada izin berbahaya dikenal")
         }
         if (signerInfo.contains("tidak diketahui", ignoreCase = true) ||
             signerInfo.contains("tidak tersedia", ignoreCase = true)
         ) {
             score += 15
-            reasons.add("Tanda tangan (signer) APK tidak dapat diverifikasi.")
+            reasons.add("Tanda tangan tidak terverifikasi")
         } else {
-            reasons.add("Tanda tangan APK terbaca: $signerInfo.")
+            reasons.add("Tanda tangan terbaca")
         }
         when (comparison.comparison) {
             "LAMA" -> {
                 score += 10
-                reasons.add("Versi APK lebih lama dari yang sudah terinstal (${comparison.installedVersionName}). Instalasi downgrade berisiko.")
+                reasons.add("Versi lebih lama, downgrade berisiko")
             }
-            "SAMA" -> reasons.add("Versi sama dengan yang sudah terinstal (${comparison.installedVersionName}).")
-            "BARU" -> reasons.add("Versi lebih baru dari yang terinstal (${comparison.installedVersionName}).")
-            "BELUM_TERINSTAL" -> reasons.add("Aplikasi belum pernah terinstal di perangkat ini.")
+            "SAMA" -> reasons.add("Versi sama dengan terpasang")
+            "BARU" -> reasons.add("Versi lebih baru dari terpasang")
+            "BELUM_TERINSTAL" -> reasons.add("Belum pernah terpasang")
         }
         if (input.fileSizeBytes <= 0L) {
             score += 5
-            reasons.add("Ukuran file tidak terbaca (0 byte).")
+            reasons.add("Ukuran berkas tidak terbaca")
         }
 
         val level = when {
@@ -165,10 +165,10 @@ class ApkAnalyzer(private val context: Context) {
                 val md = MessageDigest.getInstance("SHA-256")
                 val fp = md.digest(first.toByteArray())
                     .joinToString("") { "%02x".format(it) }
-                "Tersedia (${certs.size} signer), sidik jari SHA-256: ${fp.take(16)}…"
+                "Terbaca, SHA-256 ${fp.take(16)}…"
             }
         } catch (e: Exception) {
-            "Tidak dapat dibaca: ${e.message}"
+            "Tidak dapat dibaca"
         }
     }
 

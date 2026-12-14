@@ -29,8 +29,7 @@ class AdbPairingCodeReceiver : BroadcastReceiver() {
         if (code.length != 6 || !code.all { it.isDigit() }) {
             AdbPairingNotifier.showCodeEntry(
                 context,
-                "Kodenya harus 6 angka persis seperti di jendela penyambungan. " +
-                    "Ketik ulang kodenya lewat tombol Kirim Kode di notifikasi ini."
+                "Kode harus 6 angka. Ketik ulang."
             )
             return
         }

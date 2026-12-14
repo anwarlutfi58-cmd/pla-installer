@@ -356,6 +356,21 @@ pla-installer/
 - Riwayat hanya tersimpan lokal di perangkat (SharedPreferences) dan
   terhapus bila data aplikasi dihapus.
 
+## Sistem desain PLA
+
+Antarmuka memakai sistem desain PLA bersama di
+`app/src/main/java/id/pla/design/PlaDesign.kt`: token warna Material
+Design 3 terang dan gelap dari warna benih hijau PLA, skala huruf
+baku, bentuk, jarak kelipatan 8dp, ikon garis buatan sendiri, dan
+komponen baris daftar, tombol, serta banner status HIJAU/KUNING/MERAH.
+Layar hanya menyusun komponen itu; tidak ada warna mentah dan tidak
+ada ukuran karangan di kode layar. Standarnya sekelas
+WhatsApp/Facebook/TikTok/Telegram — menu rapi tanpa nomor, teks layar
+kerja pendek, penjelasan di Bantuan — dirancang dari tangan
+tunanetra: satu baris daftar satu perhentian pembaca layar, target
+sentuh besar, makna tidak pernah hanya dari warna. Berkas yang sama
+menjadi fondasi untuk aplikasi PLA lain.
+
 ## Lisensi
 
 Proyek contoh untuk pembelajaran. Gunakan dengan tanggung jawab.

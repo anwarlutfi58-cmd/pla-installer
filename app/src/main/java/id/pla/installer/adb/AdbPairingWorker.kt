@@ -61,9 +61,8 @@ object AdbPairingWorker {
         if (port <= 0) {
             AdbPairingNotifier.showCodeEntry(
                 appCtx,
-                "Penyambungan belum berhasil: jendela kode tidak ditemukan. " +
-                    "Pastikan jendela kode 6 angka di Debugging Nirkabel MASIH TERBUKA, " +
-                    "lalu ketik ulang kodenya lewat tombol Kirim Kode di notifikasi ini."
+                "Jendela kode tidak ditemukan. " +
+                    "Buka lagi, lalu ketik ulang kodenya."
             )
             return false
         }
@@ -74,10 +73,8 @@ object AdbPairingWorker {
         if (err != null) {
             AdbPairingNotifier.showCodeEntry(
                 appCtx,
-                "Penyambungan belum berhasil ($err). Kodenya mungkin sudah kedaluwarsa " +
-                    "karena jendela kode tertutup atau dibuka ulang — tampilkan kode baru " +
-                    "di Debugging Nirkabel, lalu ketik kode barunya lewat tombol Kirim Kode " +
-                    "di notifikasi ini."
+                "Belum berhasil. Tampilkan kode baru, " +
+                    "lalu ketik lewat Kirim kode."
             )
             return false
         }
@@ -88,9 +85,8 @@ object AdbPairingWorker {
         if (!ok) {
             AdbPairingNotifier.showCodeEntry(
                 appCtx,
-                "Kode diterima dan pemasangan berhasil, tetapi sambungan ADB belum jadi. " +
-                    "Pastikan Debugging Nirkabel menyala, lalu ketuk Sambungkan di " +
-                    "layar Sambungan ADB."
+                "Berpasangan, belum tersambung. " +
+                    "Ketuk Sambungkan di Sambungan ADB."
             )
             return false
         }

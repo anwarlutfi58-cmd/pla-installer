@@ -5,12 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,51 +26,71 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import id.pla.design.PlaCheckRow
+import id.pla.design.PlaEmptyState
+import id.pla.design.PlaHairline
+import id.pla.design.PlaIcons
+import id.pla.design.PlaInfoRow
+import id.pla.design.PlaMenuRow
+import id.pla.design.PlaPrimaryButton
+import id.pla.design.PlaSecondaryButton
+import id.pla.design.PlaSectionTitle
+import id.pla.design.PlaSpacing
+import id.pla.design.PlaStateRow
+import id.pla.design.PlaStatus
+import id.pla.design.PlaStatusBanner
+import id.pla.design.PlaTheme
+import id.pla.design.PlaTopBar
 import id.pla.installer.adb.AdbPairingNotifier
 import id.pla.installer.adb.AdbPairingService
 import id.pla.installer.adb.AdbPairingWorker
 import id.pla.installer.adb.AdbStatus
 import id.pla.installer.adb.InstallerAdb
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import id.pla.installer.data.HistoryStore
 import id.pla.installer.installer.PackageInstallerHelper
 import id.pla.installer.model.HistoryEntry
 import id.pla.installer.model.InstalledAppInfo
+import id.pla.installer.model.PermissionInfo
 import id.pla.installer.model.RiskLevel
 import id.pla.installer.model.SecurityReport
 import id.pla.installer.security.ApkAnalyzer
@@ -114,18 +136,16 @@ class MainActivity : ComponentActivity() {
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
-            val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
             val text = when (status) {
-                PackageInstaller.STATUS_SUCCESS -> "Instalasi berhasil."
-                PackageInstaller.STATUS_FAILURE -> "Instalasi gagal: ${msg ?: "tidak diketahui"}"
-                PackageInstaller.STATUS_FAILURE_ABORTED -> "Instalasi dibatalkan pengguna."
-                PackageInstaller.STATUS_FAILURE_BLOCKED -> "Instalasi diblokir sistem: ${msg ?: ""}"
-                PackageInstaller.STATUS_FAILURE_CONFLICT -> "Instalasi konflik (paket sudah ada / tanda tangan berbeda)."
-                PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "APK tidak kompatibel dengan perangkat ini."
-                PackageInstaller.STATUS_FAILURE_INVALID -> "APK tidak valid: ${msg ?: ""}"
-                PackageInstaller.STATUS_FAILURE_STORAGE -> "Penyimpanan tidak cukup."
-                PackageInstaller.STATUS_PENDING_USER_ACTION -> "Menunggu persetujuan Anda di layar sistem…"
-                else -> "Status instalasi: $status ${msg ?: ""}"
+                PackageInstaller.STATUS_SUCCESS -> "Terpasang"
+                PackageInstaller.STATUS_FAILURE_ABORTED -> "Pemasangan dibatalkan"
+                PackageInstaller.STATUS_FAILURE_BLOCKED -> "Diblokir sistem"
+                PackageInstaller.STATUS_FAILURE_CONFLICT -> "Tanda tangan berbeda"
+                PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "APK tidak cocok"
+                PackageInstaller.STATUS_FAILURE_INVALID -> "APK tidak valid"
+                PackageInstaller.STATUS_FAILURE_STORAGE -> "Penyimpanan penuh"
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> "Menunggu persetujuan sistem"
+                else -> "Pemasangan gagal"
             }
             onInstallStatus?.invoke(text)
         }
@@ -133,6 +153,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Bilah status mengikuti token latar PLA terang/gelap.
+        val night = resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        @Suppress("DEPRECATION")
+        window.statusBarColor = if (night) 0xFF101410.toInt() else 0xFFF7FAF5.toInt()
+        WindowCompat.getInsetsController(window, window.decorView)
+            .isAppearanceLightStatusBars = !night
         InstallerAdb.init(applicationContext)
         ContextCompat.registerReceiver(
             this, statusReceiver,
@@ -199,7 +226,7 @@ fun PlaInstallerApp(
         adbStatus = InstallerAdb.status()
     }
 
-    // Muat daftar aplikasi terinstal di thread latar, lalu tampilkan layar Aplikasi Terinstal.
+    // Muat daftar aplikasi terpasang di thread latar, lalu tampilkan layarnya.
     val loadInstalledApps: () -> Unit = {
         isLoadingInstalled = true
         installedError = null
@@ -215,7 +242,7 @@ fun PlaInstallerApp(
             } catch (e: Exception) {
                 (context as? ComponentActivity)?.runOnUiThread {
                     isLoadingInstalled = false
-                    installedError = "Gagal memuat daftar aplikasi: ${e.message}"
+                    installedError = "Daftar gagal dimuat. Coba lagi."
                 }
             }
         }.start()
@@ -226,10 +253,10 @@ fun PlaInstallerApp(
         val r = report
         if (r != null) {
             val result = when {
-                msg.startsWith("Instalasi berhasil") -> "TERINSTAL"
-                msg.startsWith("Instalasi dibatalkan") -> "DIBATALKAN"
-                msg.startsWith("Instalasi gagal") || msg.startsWith("Instalasi diblokir") ||
-                    msg.startsWith("Instalasi konflik") -> "GAGAL"
+                msg == "Terpasang" -> "TERINSTAL"
+                msg == "Pemasangan dibatalkan" -> "DIBATALKAN"
+                msg == "Pemasangan gagal" || msg == "Diblokir sistem" ||
+                    msg == "Tanda tangan berbeda" -> "GAGAL"
                 else -> null
             }
             if (result != null) {
@@ -243,17 +270,17 @@ fun PlaInstallerApp(
                     )
                 )
                 history = historyStore.load()
-                // Bila instalasi memakai jalur ADB dan berhasil, periksa
-                // sumber instalasi paket itu lewat shell ADB di benang latar.
+                // Bila pemasangan memakai jalur ADB dan berhasil, periksa
+                // sumber pemasangan paket itu lewat shell ADB di benang latar.
                 if (result == "TERINSTAL" && installUsedAdb) {
                     val pkg = r.packageName
                     Thread {
                         try {
                             val checked = InstallerAdb.installerNameViaShell(pkg)
                             val note = if (checked != null) {
-                                "Sumber menurut shell ADB: $checked."
+                                "Sumber menurut ADB: $checked"
                             } else {
-                                "Sumber lewat shell ADB tidak terbaca."
+                                "Sumber ADB tidak terbaca"
                             }
                             (context as? ComponentActivity)?.runOnUiThread {
                                 installMessage = (installMessage ?: "") + "\n" + note
@@ -268,7 +295,7 @@ fun PlaInstallerApp(
 
     // Analisis satu Uri APK: salin ke cache internal, periksa, lalu
     // tampilkan layar Hasil Pemeriksaan (atau layar Bongkar bila diminta).
-    // Dipakai pemilih file DAN intent APK dari aplikasi lain.
+    // Dipakai pemilih berkas DAN intent APK dari aplikasi lain.
     val analyzeUri: (Uri) -> Unit = { uri ->
         isAnalyzing = true
         error = null
@@ -298,7 +325,7 @@ fun PlaInstallerApp(
                 (context as? ComponentActivity)?.runOnUiThread {
                     isAnalyzing = false
                     openBongkarAfterPick = false
-                    error = "Gagal memeriksa APK: ${e.message}"
+                    error = "APK gagal diperiksa. Pilih berkas lain."
                     screen = Screen.HOME
                 }
             }
@@ -316,7 +343,7 @@ fun PlaInstallerApp(
         }
     }
 
-    // Pemilih file APK lewat Storage Access Framework (OpenDocument).
+    // Pemilih berkas APK lewat Storage Access Framework (OpenDocument).
     val pickApk = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -326,245 +353,266 @@ fun PlaInstallerApp(
         }
         analyzeUri(uri)
     }
+    val launchPickApk: () -> Unit = {
+        pickApk.launch(
+            arrayOf("application/vnd.android.package-archive", "application/octet-stream")
+        )
+    }
 
-    // Minta izin instalasi (REQUEST_INSTALL_PACKAGES) bila belum ada.
+    // Minta izin pemasangan (REQUEST_INSTALL_PACKAGES) bila belum ada.
     val requestInstallPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) { /* kembali dari Settings; dicek ulang saat tombol Instal ditekan */ }
+    ) { /* kembali dari Pengaturan; dicek ulang saat tombol Pasang ditekan */ }
 
-    MaterialTheme {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+    val goHome: () -> Unit = { screen = Screen.HOME }
+    val goBack: () -> Unit = {
+        if (screen == Screen.INSTALLED && selectedInstalledApp != null) {
+            selectedInstalledApp = null
+        } else {
+            screen = Screen.HOME
+        }
+    }
+    BackHandler(enabled = screen != Screen.HOME) { goBack() }
+
+    val topTitle = when (screen) {
+        Screen.HOME -> "PLA Installer"
+        Screen.REPORT -> "Hasil pemeriksaan"
+        Screen.HISTORY -> "Riwayat"
+        Screen.INSTALLED -> selectedInstalledApp?.appName ?: "Aplikasi terpasang"
+        Screen.ADB -> "Sambungan ADB"
+        Screen.HELP -> "Bantuan"
+        Screen.BONGKAR -> "Bongkar APK"
+    }
+
+    PlaTheme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                PlaTopBar(
+                    title = topTitle,
+                    onBack = if (screen == Screen.HOME) null else goBack
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = PlaSpacing.screenMargin)
                 ) {
-                    Text("PLA Installer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { history = historyStore.load(); screen = Screen.HISTORY }) {
-                        Text("Riwayat")
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                when (screen) {
-                    Screen.HOME -> HomeScreen(
-                        isAnalyzing = isAnalyzing,
-                        error = error,
-                        canInstall = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            context.packageManager.canRequestPackageInstalls()
-                        } else true,
-                        onPick = { pickApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) },
-                        onHistory = { history = historyStore.load(); screen = Screen.HISTORY },
-                        onInstalled = { loadInstalledApps() },
-                        onAdb = { refreshAdb(); screen = Screen.ADB },
-                        onHelp = { screen = Screen.HELP },
-                        onBongkar = {
-                            if (cachedFile != null && report != null) {
-                                screen = Screen.BONGKAR
-                            } else {
-                                openBongkarAfterPick = true
-                                pickApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
-                            }
-                        }
-                    )
-                    Screen.HELP -> HelpScreen(onBack = { screen = Screen.HOME })
-                    Screen.BONGKAR -> {
-                        val file = cachedFile
-                        val rep = report
-                        if (file != null && rep != null) {
-                            BongkarScreen(
-                                apkFile = file,
-                                report = rep,
-                                onBack = { screen = Screen.HOME },
-                                onReport = { screen = Screen.REPORT }
-                            )
-                        } else {
-                            // Belum ada APK: minta pengguna memilih dulu.
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Bongkar APK", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("Belum ada APK yang dipilih. Pilih file APK dulu, lalu isi arsipnya akan ditampilkan di sini.")
-                                Button(
-                                    onClick = {
-                                        openBongkarAfterPick = true
-                                        pickApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream"))
-                                    },
-                                    modifier = Modifier.fillMaxWidth().height(64.dp)
-                                ) { Text("Pilih File APK", style = MaterialTheme.typography.titleMedium) }
-                                OutlinedButton(onClick = { screen = Screen.HOME }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Kembali") }
-                            }
-                        }
-                    }
-                    Screen.REPORT -> report?.let { rep ->
-                        ReportScreen(
-                            report = rep,
-                            installMessage = installMessage,
-                            onBack = { screen = Screen.HOME },
-                            onInstall = {
-                                val file = cachedFile ?: return@ReportScreen
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                                    !context.packageManager.canRequestPackageInstalls()
-                                ) {
-                                    Toast.makeText(context, "Aktifkan dulu 'Izinkan instalasi dari sumber ini' di Pengaturan.", Toast.LENGTH_LONG).show()
-                                    requestInstallPermission.launch(
-                                        Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
-                                            .setData(Uri.parse("package:${context.packageName}"))
-                                    )
-                                    return@ReportScreen
-                                }
-                                installMessage = "Memulai instalasi… ikuti layar persetujuan sistem."
-                                // Catat apakah ADB tersambung saat instalasi dimulai.
-                                installUsedAdb = InstallerAdb.connected() && InstallerAdb.paired()
-                                try {
-                                    installer.installWithSession(file)
-                                } catch (e: Exception) {
-                                    // Fallback: Intent ACTION_VIEW + FileProvider.
-                                    installMessage = "PackageInstaller gagal (${e.message}), memakai jalur Intent."
-                                    try {
-                                        context.startActivity(installer.installWithIntent(file))
-                                    } catch (e2: Exception) {
-                                        installMessage = "Instalasi gagal dimulai: ${e2.message}"
-                                    }
+                    when (screen) {
+                        Screen.HOME -> HomeScreen(
+                            isAnalyzing = isAnalyzing,
+                            error = error,
+                            canInstall = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                context.packageManager.canRequestPackageInstalls()
+                            } else true,
+                            onPick = launchPickApk,
+                            onHistory = { history = historyStore.load(); screen = Screen.HISTORY },
+                            onInstalled = { loadInstalledApps() },
+                            onAdb = { refreshAdb(); screen = Screen.ADB },
+                            onHelp = { screen = Screen.HELP },
+                            onBongkar = {
+                                if (cachedFile != null && report != null) {
+                                    screen = Screen.BONGKAR
+                                } else {
+                                    openBongkarAfterPick = true
+                                    launchPickApk()
                                 }
                             }
                         )
-                    }
-                    Screen.HISTORY -> HistoryScreen(
-                        entries = history,
-                        onBack = { screen = Screen.HOME },
-                        onClear = { historyStore.clear(); history = emptyList() }
-                    )
-                    Screen.INSTALLED -> InstalledScreen(
-                        apps = installedApps,
-                        isLoading = isLoadingInstalled,
-                        error = installedError,
-                        selected = selectedInstalledApp,
-                        onSelect = { selectedInstalledApp = it },
-                        onBackToList = { selectedInstalledApp = null },
-                        onBack = { screen = Screen.HOME },
-                        onRefresh = { loadInstalledApps() },
-                        onOpenApp = { app ->
-                            val launch = context.packageManager.getLaunchIntentForPackage(app.packageName)
-                            if (launch != null) {
-                                context.startActivity(launch)
+                        Screen.HELP -> HelpScreen()
+                        Screen.BONGKAR -> {
+                            val file = cachedFile
+                            val rep = report
+                            if (file != null && rep != null) {
+                                BongkarScreen(
+                                    apkFile = file,
+                                    report = rep,
+                                    onReport = { screen = Screen.REPORT }
+                                )
                             } else {
-                                Toast.makeText(context, "Aplikasi tidak bisa dibuka.", Toast.LENGTH_LONG).show()
+                                Column {
+                                    PlaEmptyState(
+                                        text = "Belum ada APK dipilih",
+                                        buttonText = "Pilih APK",
+                                        onButton = {
+                                            openBongkarAfterPick = true
+                                            launchPickApk()
+                                        }
+                                    )
+                                }
                             }
                         }
-                    )
-                    Screen.ADB -> AdbScreen(
-                        status = adbStatus,
-                        isBusy = adbBusy,
-                        message = adbMessage,
-                        pairCode = pairCode,
-                        onPairCodeChange = { pairCode = it.filter { c -> c.isDigit() }.take(6) },
-                        onBack = { screen = Screen.HOME },
-                        onRefresh = { refreshAdb() },
-                        onOpenWirelessSettings = { openWirelessDebugSettings(context) },
-                        onEnableWireless = {
-                            adbBusy = true
-                            adbMessage = null
-                            Thread {
-                                val ok = InstallerAdb.enableWirelessDebug()
-                                (context as? ComponentActivity)?.runOnUiThread {
-                                    adbBusy = false
-                                    adbMessage = if (ok) {
-                                        "Debugging Nirkabel sudah dinyalakan."
-                                    } else {
-                                        "Tidak bisa menyalakan Debugging Nirkabel sendiri — " +
-                                            "izin WRITE_SECURE_SETTINGS belum diberikan. " +
-                                            "Nyalakan manual di Pengaturan, atau sambungkan ADB dulu " +
-                                            "lalu ketuk Beri Izin Secure."
+                        Screen.REPORT -> report?.let { rep ->
+                            ReportScreen(
+                                report = rep,
+                                installMessage = installMessage,
+                                onPickOther = launchPickApk,
+                                onInstall = {
+                                    val file = cachedFile ?: return@ReportScreen
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                        !context.packageManager.canRequestPackageInstalls()
+                                    ) {
+                                        Toast.makeText(
+                                            context,
+                                            "Aktifkan izin pasang di Pengaturan",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        requestInstallPermission.launch(
+                                            Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                                                .setData(Uri.parse("package:${context.packageName}"))
+                                        )
+                                        return@ReportScreen
                                     }
-                                    refreshAdb()
+                                    installMessage = "Menunggu persetujuan sistem"
+                                    // Catat apakah ADB tersambung saat pemasangan dimulai.
+                                    installUsedAdb = InstallerAdb.connected() && InstallerAdb.paired()
+                                    try {
+                                        installer.installWithSession(file)
+                                    } catch (e: Exception) {
+                                        // Cadangan: Intent ACTION_VIEW + FileProvider.
+                                        installMessage = "Jalur sesi gagal, memakai Intent"
+                                        try {
+                                            context.startActivity(installer.installWithIntent(file))
+                                        } catch (e2: Exception) {
+                                            installMessage = "Pemasangan gagal dimulai"
+                                        }
+                                    }
                                 }
-                            }.start()
-                        },
-                        onShowCodeNotification = {
-                            AdbPairingNotifier.showCodeEntry(context)
-                            adbMessage = "Kolom kode sudah dipasang di notifikasi. " +
-                                "Buka layar kode di Debugging Nirkabel, lalu tarik tirai " +
-                                "notifikasi dan ketik kodenya di sana."
-                        },
-                        onPair = {
-                            if (pairCode.length != 6) {
-                                adbMessage = "Kodenya harus 6 angka persis seperti di jendela penyambungan."
-                            } else {
+                            )
+                        }
+                        Screen.HISTORY -> HistoryScreen(
+                            entries = history,
+                            onClear = { historyStore.clear(); history = emptyList() }
+                        )
+                        Screen.INSTALLED -> InstalledScreen(
+                            apps = installedApps,
+                            isLoading = isLoadingInstalled,
+                            error = installedError,
+                            selected = selectedInstalledApp,
+                            onSelect = { selectedInstalledApp = it },
+                            onRefresh = { loadInstalledApps() },
+                            onOpenApp = { app ->
+                                val launch = context.packageManager
+                                    .getLaunchIntentForPackage(app.packageName)
+                                if (launch != null) {
+                                    context.startActivity(launch)
+                                } else {
+                                    Toast.makeText(
+                                        context, "Aplikasi tidak bisa dibuka",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        )
+                        Screen.ADB -> AdbScreen(
+                            status = adbStatus,
+                            isBusy = adbBusy,
+                            message = adbMessage,
+                            pairCode = pairCode,
+                            onPairCodeChange = {
+                                pairCode = it.filter { c -> c.isDigit() }.take(6)
+                            },
+                            onRefresh = { refreshAdb() },
+                            onOpenWirelessSettings = { openWirelessDebugSettings(context) },
+                            onEnableWireless = {
                                 adbBusy = true
-                                adbMessage = "Sedang memasangkan… jendela kode di Debugging Nirkabel " +
-                                    "harus tetap terbuka."
-                                val code = pairCode
+                                adbMessage = null
                                 Thread {
-                                    val ok = AdbPairingWorker.run(context.applicationContext, code)
+                                    val ok = InstallerAdb.enableWirelessDebug()
                                     (context as? ComponentActivity)?.runOnUiThread {
                                         adbBusy = false
                                         adbMessage = if (ok) {
-                                            "ADB sudah berpasangan dan tersambung."
+                                            "Debugging nirkabel menyala"
                                         } else {
-                                            "Penyambungan belum berhasil. Periksa notifikasi " +
-                                                "untuk pesan dan kolom ketik ulang, atau pastikan " +
-                                                "jendela kode masih terbuka lalu coba lagi."
+                                            "Belum bisa dinyalakan sendiri. Nyalakan manual."
                                         }
                                         refreshAdb()
                                     }
                                 }.start()
-                            }
-                        },
-                        onConnect = {
-                            adbBusy = true
-                            adbMessage = null
-                            Thread {
-                                val ok = InstallerAdb.ensure(15_000)
-                                (context as? ComponentActivity)?.runOnUiThread {
-                                    adbBusy = false
-                                    adbMessage = if (ok) {
-                                        "ADB tersambung."
-                                    } else {
-                                        "ADB belum tersambung (${InstallerAdb.lastError}). " +
-                                            "Pastikan sudah berpasangan dan Debugging Nirkabel menyala."
+                            },
+                            onShowCodeNotification = {
+                                AdbPairingNotifier.showCodeEntry(context)
+                                adbMessage = "Kolom kode ada di notifikasi"
+                            },
+                            onPair = {
+                                if (pairCode.length != 6) {
+                                    adbMessage = "Kode harus 6 angka"
+                                } else {
+                                    adbBusy = true
+                                    adbMessage = "Memasangkan, jendela kode tetap terbuka"
+                                    val code = pairCode
+                                    Thread {
+                                        val ok = AdbPairingWorker.run(
+                                            context.applicationContext, code
+                                        )
+                                        (context as? ComponentActivity)?.runOnUiThread {
+                                            adbBusy = false
+                                            adbMessage = if (ok) {
+                                                "ADB berpasangan dan tersambung"
+                                            } else {
+                                                "Belum berhasil. Cek notifikasi, coba lagi."
+                                            }
+                                            refreshAdb()
+                                        }
+                                    }.start()
+                                }
+                            },
+                            onConnect = {
+                                adbBusy = true
+                                adbMessage = null
+                                Thread {
+                                    val ok = InstallerAdb.ensure(15_000)
+                                    (context as? ComponentActivity)?.runOnUiThread {
+                                        adbBusy = false
+                                        adbMessage = if (ok) {
+                                            "ADB tersambung"
+                                        } else {
+                                            "Belum tersambung. Cek pairing dan debugging."
+                                        }
+                                        refreshAdb()
                                     }
-                                    refreshAdb()
-                                }
-                            }.start()
-                        },
-                        onDisconnect = {
-                            InstallerAdb.disconnect()
-                            adbMessage = "Sambungan ADB diputuskan."
-                            refreshAdb()
-                        },
-                        onGrantSecure = {
-                            adbBusy = true
-                            adbMessage = null
-                            Thread {
-                                val ok = InstallerAdb.grantSecure()
-                                (context as? ComponentActivity)?.runOnUiThread {
-                                    adbBusy = false
-                                    adbMessage = if (ok) {
-                                        "Izin WRITE_SECURE_SETTINGS sudah diberikan."
-                                    } else {
-                                        "Izin belum bisa diberikan. Sambungkan ADB dulu " +
-                                            "(Sambungkan), lalu coba lagi."
+                                }.start()
+                            },
+                            onDisconnect = {
+                                InstallerAdb.disconnect()
+                                adbMessage = "ADB diputuskan"
+                                refreshAdb()
+                            },
+                            onGrantSecure = {
+                                adbBusy = true
+                                adbMessage = null
+                                Thread {
+                                    val ok = InstallerAdb.grantSecure()
+                                    (context as? ComponentActivity)?.runOnUiThread {
+                                        adbBusy = false
+                                        adbMessage = if (ok) {
+                                            "Izin secure diberikan"
+                                        } else {
+                                            "Sambungkan ADB dulu, lalu coba lagi"
+                                        }
+                                        refreshAdb()
                                     }
-                                    refreshAdb()
+                                }.start()
+                            },
+                            onStartPairingService = {
+                                // Cadangan: pairing lewat layanan latar
+                                // (dipakai bila kode diketik dari notifikasi).
+                                if (pairCode.length == 6) {
+                                    val svc = Intent(context, AdbPairingService::class.java)
+                                        .putExtra(AdbPairingService.EXTRA_CODE, pairCode)
+                                    try {
+                                        ContextCompat.startForegroundService(context, svc)
+                                        adbMessage = "Pairing berjalan di latar"
+                                    } catch (e: Exception) {
+                                        adbMessage = "Layanan pairing gagal dimulai"
+                                    }
+                                } else {
+                                    adbMessage = "Kode harus 6 angka"
                                 }
-                            }.start()
-                        },
-                        onStartPairingService = {
-                            // Cadangan: jalankan pairing lewat layanan latar
-                            // (dipakai bila kode diketik dari notifikasi).
-                            if (pairCode.length == 6) {
-                                val svc = Intent(context, AdbPairingService::class.java)
-                                    .putExtra(AdbPairingService.EXTRA_CODE, pairCode)
-                                try {
-                                    androidx.core.content.ContextCompat.startForegroundService(context, svc)
-                                    adbMessage = "Layanan pairing dijalankan di latar."
-                                } catch (e: Exception) {
-                                    adbMessage = "Layanan pairing gagal dimulai: ${e.message}"
-                                }
-                            } else {
-                                adbMessage = "Kodenya harus 6 angka dulu."
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -580,7 +628,7 @@ private fun queryDisplayName(context: Context, uri: Uri): String? {
     } catch (_: Exception) { null }
 }
 
-/** Buka layar Debugging Nirkabel di Pengaturan (dengan cadangan ke Opsi Pengembang). */
+/** Buka layar Debugging Nirkabel di Pengaturan (cadangan: Opsi Pengembang). */
 private fun openWirelessDebugSettings(context: Context) {
     val candidates = listOf(
         // Konstanta Settings.ACTION_WIRELESS_DEBUG_SETTINGS baru ada di API 35,
@@ -596,64 +644,84 @@ private fun openWirelessDebugSettings(context: Context) {
         } catch (_: Exception) {
         }
     }
-    Toast.makeText(context, "Tidak bisa membuka Pengaturan Debugging Nirkabel.", Toast.LENGTH_LONG).show()
+    Toast.makeText(context, "Pengaturan tidak bisa dibuka", Toast.LENGTH_LONG).show()
 }
 
-/**
- * Indikator status — arti warna (sama di semua layar):
- * - HIJAU = sudah lolos pemeriksaan, siap diinstal / diunduh.
- * - MERAH = ada masalah / belum lolos pemeriksaan, harus diperbaiki dulu.
- */
+private fun formatSize(bytes: Long): String {
+    return when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+        else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+    }
+}
+
+/** Pesan status singkat di bawah tindakan, warna dari token. */
 @Composable
-private fun StatusBanner(passed: Boolean, title: String, message: String) {
-    val bg = if (passed) Color(0xFF2E7D32) else Color(0xFFC62828)
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = bg)
+private fun PlaMessage(text: String, isError: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (isError) MaterialTheme.colorScheme.error
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(vertical = PlaSpacing.s)
+    )
+}
+
+/** Baris izin: nama pendek, keterangan risiko bila berbahaya. */
+@Composable
+private fun PermissionRow(p: PermissionInfo) {
+    val shortName = p.name.substringAfterLast('.')
+    val description = if (p.isDangerous) {
+        "Izin berbahaya $shortName, ${p.riskExplanation}"
+    } else {
+        "Izin $shortName"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = PlaSpacing.touchMin)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .padding(vertical = PlaSpacing.s),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.padding(16.dp).fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Titik status besar, mudah dilihat seperti lampu lalu lintas.
-            Box(
-                modifier = Modifier.size(20.dp).background(Color.White, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
+        Icon(
+            if (p.isDangerous) PlaIcons.Warning else PlaIcons.Check,
+            contentDescription = null,
+            tint = if (p.isDangerous) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.width(PlaSpacing.m))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                shortName,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (p.isDangerous) {
                 Text(
-                    if (passed) "✓" else "!",
-                    color = bg, fontWeight = FontWeight.Bold
+                    p.riskExplanation,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    (if (passed) "● HIJAU — " else "● MERAH — ") + title,
-                    color = Color.White, fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(message, color = Color.White, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
 }
 
-/**
- * Baris menu ala WhatsApp: satu kolom sendiri, area sentuh besar (min. 64dp),
- * judul + keterangan, bisa ditekan di seluruh baris.
- */
 @Composable
-private fun MenuRow(title: String, subtitle: String, onClick: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp).height(56.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
-            }
-            Text("›", style = MaterialTheme.typography.headlineMedium, color = Color.Gray)
+private fun PermissionSection(permissions: List<PermissionInfo>, dangerousCount: Int) {
+    PlaSectionTitle("Izin (${permissions.size}, berbahaya $dangerousCount)")
+    if (permissions.isEmpty()) {
+        PlaMessage("Tidak ada izin diminta")
+    } else {
+        // Izin berbahaya di atas, supaya yang penting terbaca dulu.
+        val sorted = permissions.sortedByDescending { it.isDangerous }
+        sorted.forEachIndexed { index, p ->
+            PermissionRow(p)
+            if (index < sorted.lastIndex) PlaHairline()
         }
     }
 }
@@ -670,117 +738,122 @@ private fun HomeScreen(
     onHelp: () -> Unit,
     onBongkar: () -> Unit
 ) {
-    // Setiap menu punya kolomnya sendiri, tombol besar dan mudah ditekan (ala WhatsApp).
     Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = PlaSpacing.l)
     ) {
-        // Kolom 1 — Status izin instalasi.
-        StatusBanner(
-            passed = canInstall,
-            title = if (canInstall) "Siap Diinstal" else "Belum Lolos",
-            message = if (canInstall) {
-                "Izin instalasi dari sumber ini sudah aktif."
-            } else {
-                "Izin instalasi belum aktif — harus diperbaiki dulu di Pengaturan."
-            }
+        PlaStatusBanner(
+            status = if (canInstall) PlaStatus.HIJAU else PlaStatus.MERAH,
+            title = if (canInstall) "Siap memasang" else "Izin belum aktif",
+            message = if (canInstall) "Izin pasang sudah aktif"
+            else "Aktifkan izin pasang di Pengaturan"
         )
-        // Kolom 2 — Pilih APK.
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("1. Pilih File APK", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    "Aplikasi akan memeriksa APK dulu sebelum memasang: SHA-256, nama paket & versi, " +
-                        "daftar izin berbahaya, tanda tangan, dan perbandingan versi.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Button(
-                    onClick = onPick, enabled = !isAnalyzing,
-                    modifier = Modifier.fillMaxWidth().height(64.dp)
-                ) {
-                    Text(if (isAnalyzing) "Memeriksa…" else "Pilih File APK", style = MaterialTheme.typography.titleMedium)
-                }
-                if (isAnalyzing) CircularProgressIndicator()
-                error?.let { Text(it, color = Color.Red) }
-            }
+        Spacer(Modifier.height(PlaSpacing.m))
+        PlaPrimaryButton(
+            text = if (isAnalyzing) "Memeriksa" else "Pilih APK",
+            onClick = onPick,
+            enabled = !isAnalyzing,
+            icon = PlaIcons.FileApk
+        )
+        if (isAnalyzing) {
+            Spacer(Modifier.height(PlaSpacing.m))
+            CircularProgressIndicator()
         }
-        // Kolom 3 — Riwayat.
-        MenuRow(
-            title = "2. Riwayat",
-            subtitle = "Lihat hasil pemeriksaan dan instalasi sebelumnya",
-            onClick = onHistory
-        )
-        // Kolom 4 — Aplikasi Terinstal.
-        MenuRow(
-            title = "3. Aplikasi Terinstal",
-            subtitle = "Periksa aplikasi yang sudah terpasang: versi, sumber, izin, dan status sehatnya",
-            onClick = onInstalled
-        )
-        // Kolom 5 — Sambungan ADB (tanpa Shizuku).
-        MenuRow(
-            title = "4. Sambungan ADB",
-            subtitle = "Sambungkan ke ADB HP sendiri lewat debugging nirkabel, tanpa Shizuku",
-            onClick = onAdb
-        )
-        // Menu 5 — Bongkar APK.
-        MenuRow(
-            title = "5. Bongkar APK",
-            subtitle = "Lihat isi arsip APK: daftar file, ukuran, dan isi teksnya",
-            onClick = onBongkar
-        )
-        // Bantuan (penjelasan lengkap Perlindungan dan arti warna pindah ke sini).
-        MenuRow(
-            title = "Bantuan",
-            subtitle = "Perlindungan dan arti warna status",
-            onClick = onHelp
-        )
-        // Satu baris singkat: status izin instalasi dan warna status.
-        Text(
-            if (canInstall) "Izin instalasi: sudah diizinkan ● HIJAU — siap diinstal."
-            else "Izin instalasi: belum diizinkan ● MERAH — aktifkan dulu di Pengaturan.",
-            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold
-        )
+        error?.let { PlaMessage(it, isError = true) }
+
+        PlaSectionTitle("Menu")
+        PlaMenuRow(PlaIcons.History, "Riwayat", "Pemeriksaan dan pemasangan lalu", onHistory)
+        PlaHairline()
+        PlaMenuRow(PlaIcons.Apps, "Aplikasi terpasang", "Versi, sumber, dan izin", onInstalled)
+        PlaHairline()
+        PlaMenuRow(PlaIcons.Plug, "Sambungan ADB", "Debugging nirkabel HP ini", onAdb)
+        PlaHairline()
+        PlaMenuRow(PlaIcons.Archive, "Bongkar APK", "Isi arsip APK", onBongkar)
+        PlaHairline()
+        PlaMenuRow(PlaIcons.Help, "Bantuan", "Perlindungan dan arti warna", onHelp)
     }
 }
 
 @Composable
-private fun HelpScreen(onBack: () -> Unit) {
-    Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text("Bantuan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Perlindungan", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("• Installer memakai PackageInstaller resmi dari Android.", style = MaterialTheme.typography.bodyMedium)
-                Text("• Setiap instalasi selalu minta persetujuan Anda di layar sistem — tidak ada instalasi diam-diam.", style = MaterialTheme.typography.bodyMedium)
-                Text("• APK selalu diperiksa dulu: SHA-256, izin berbahaya, tanda tangan, dan versi.", style = MaterialTheme.typography.bodyMedium)
-                Text("• Sumber instalasi selalu ditampilkan apa adanya: Play Store, PLA Installer, atau sumber lain.", style = MaterialTheme.typography.bodyMedium)
-                Text("• Nama installer tetap PLA Installer, tidak diubah menjadi Play Store. Sumber paket saat instalasi ditandai STORE (Android 12 ke atas), karena PLA Installer memang bertindak sebagai toko.", style = MaterialTheme.typography.bodyMedium)
-            }
+private fun HelpSection(title: String, lines: List<String>) {
+    PlaSectionTitle(title)
+    lines.forEachIndexed { index, line ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = PlaSpacing.touchMin)
+                .semantics(mergeDescendants = true) { contentDescription = line }
+                .padding(vertical = PlaSpacing.s),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+            Spacer(Modifier.width(PlaSpacing.m))
+            Text(line, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         }
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Arti Warna Status", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("● HIJAU — sudah lolos pemeriksaan, siap diinstal / diunduh.", style = MaterialTheme.typography.bodyMedium)
-                Text("● MERAH — ada masalah / belum lolos, harus diperbaiki dulu.", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Catatan: aplikasi ini bukan antivirus. Instalasi tetap membutuhkan " +
-                        "persetujuan Anda di layar sistem Android.",
-                    style = MaterialTheme.typography.bodySmall, color = Color.Gray
-                )
-            }
-        }
-        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Kembali") }
+        if (index < lines.lastIndex) PlaHairline()
     }
 }
 
-private fun formatSize(bytes: Long): String {
-    return when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-        else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+@Composable
+private fun HelpScreen() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = PlaSpacing.l)
+    ) {
+        HelpSection(
+            "Perlindungan",
+            listOf(
+                "Pemasangan memakai PackageInstaller resmi Android",
+                "Selalu minta persetujuan di layar sistem",
+                "Tidak ada pemasangan diam-diam",
+                "APK diperiksa dulu sebelum dipasang",
+                "Pemeriksaan: SHA-256, izin, tanda tangan, versi",
+                "Sumber pemasangan ditampilkan apa adanya",
+                "Nama installer tetap PLA Installer",
+                "Sumber paket ditandai STORE di Android 12 ke atas",
+                "PLA Installer memang bertindak sebagai toko",
+                "Aplikasi ini bukan antivirus"
+            )
+        )
+        HelpSection(
+            "Arti warna",
+            listOf(
+                "HIJAU, lolos pemeriksaan, siap dipasang",
+                "KUNING, hati-hati, baca alasannya",
+                "MERAH, bermasalah, perbaiki dulu"
+            )
+        )
+        HelpSection(
+            "Sambungan ADB",
+            listOf(
+                "ADB bawaan ke HP sendiri, tanpa Shizuku",
+                "Lewat debugging nirkabel, kode 6 angka",
+                "Bisa memeriksa sumber pemasangan paket",
+                "Pemasangan dicatat sebagai jalur ADB di Riwayat",
+                "Sambungan mati sesudah HP menyala ulang",
+                "Sambungkan lagi sesudah menyala ulang"
+            )
+        )
+        HelpSection(
+            "Batasan",
+            listOf(
+                "Nama installer tidak diubah jadi Play Store",
+                "Di Android 14 ke atas asal paket tidak bisa diubah",
+                "Hasil bisa berbeda tiap HP",
+                "Play Protect tidak dinonaktifkan",
+                "Bongkar APK menampilkan isi arsip apa adanya",
+                "Bongkar APK bukan decompiler kode"
+            )
+        )
     }
 }
 
@@ -788,7 +861,6 @@ private fun formatSize(bytes: Long): String {
 private fun BongkarScreen(
     apkFile: File,
     report: SecurityReport,
-    onBack: () -> Unit,
     onReport: () -> Unit
 ) {
     val context = LocalContext.current
@@ -812,7 +884,7 @@ private fun BongkarScreen(
             } catch (e: Exception) {
                 (context as? ComponentActivity)?.runOnUiThread {
                     isLoading = false
-                    loadError = "Gagal membongkar APK: ${e.message}"
+                    loadError = "Isi APK gagal dibaca. Coba lagi."
                 }
             }
         }.start()
@@ -829,14 +901,13 @@ private fun BongkarScreen(
     val showEntry: (ApkEntry) -> Unit = { entry ->
         selectedName = entry.name
         if (entry.isDirectory) {
-            selectedDetail = "Folder: ${entry.name}"
+            selectedDetail = "Folder"
         } else if (entry.name == "AndroidManifest.xml") {
-            selectedDetail = "AndroidManifest.xml adalah manifest biner, tidak ditampilkan mentah.\n" +
-                "Info yang sudah didecode dari hasil pemeriksaan:\n" +
+            selectedDetail = "Manifest biner, tidak ditampilkan mentah.\n" +
                 "Paket: ${report.packageName}\n" +
                 "Aplikasi: ${report.appName}\n" +
                 "Versi: ${report.versionName ?: "-"} (${report.versionCode})\n" +
-                "Izin yang diminta: ${report.permissions.size} (berbahaya: ${report.dangerousCount})\n" +
+                "Izin: ${report.permissions.size}, berbahaya ${report.dangerousCount}\n" +
                 "Tanda tangan: ${report.signerInfo}"
         } else if (ApkUnpacker.isTextEntry(entry.name)) {
             isLoadingDetail = true
@@ -846,94 +917,138 @@ private fun BongkarScreen(
                     val text = unpacker.readTextEntry(apkFile, entry.name)
                     (context as? ComponentActivity)?.runOnUiThread {
                         isLoadingDetail = false
-                        selectedDetail = if (text == null) {
-                            "File biner, ukuran ${formatSize(entry.size)}, tidak ditampilkan."
-                        } else if (text.isEmpty()) {
-                            "File teks kosong."
-                        } else {
-                            text
+                        selectedDetail = when {
+                            text == null -> "Berkas biner, tidak ditampilkan"
+                            text.isEmpty() -> "Berkas teks kosong"
+                            else -> text
                         }
                     }
                 } catch (e: Exception) {
                     (context as? ComponentActivity)?.runOnUiThread {
                         isLoadingDetail = false
-                        selectedDetail = "File biner, ukuran ${formatSize(entry.size)}, tidak ditampilkan."
+                        selectedDetail = "Berkas biner, tidak ditampilkan"
                     }
                 }
             }.start()
         } else {
-            selectedDetail = "File biner, ukuran ${formatSize(entry.size)}, tidak ditampilkan."
+            selectedDetail = "Berkas biner, tidak ditampilkan"
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Bongkar APK", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            "Daftar isi arsip APK apa adanya, bukan decompiler. " +
-                "Layar ini tidak bisa decompile kode Java.",
-            style = MaterialTheme.typography.bodySmall, color = Color.Gray
-        )
-        Text(
-            "File: ${report.fileName} (${formatSize(report.fileSizeBytes)})",
-            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold
-        )
-        if (isLoading) {
-            CircularProgressIndicator()
-            Text("Membaca isi APK…", style = MaterialTheme.typography.bodyMedium)
-        }
-        loadError?.let { Text(it, color = Color.Red) }
-        if (!isLoading && loadError == null) {
-            InfoCard(
-                "Ringkasan",
-                "Jumlah file: ${entries.size}\n" +
-                    "Total ukuran: ${formatSize(totalSize)}\n" +
-                    "File classes.dex: $dexCount\n" +
-                    "File .so (pustaka native): $soCount"
-            )
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text("Cari nama file") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            selectedName?.let { name ->
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F5F5))) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
-                        if (isLoadingDetail) {
-                            CircularProgressIndicator()
-                        } else {
-                            selectedDetail?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall)
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.weight(1f)) {
+            PlaInfoRow("Berkas", "${report.fileName}, ${formatSize(report.fileSizeBytes)}")
+            if (isLoading) {
+                Spacer(Modifier.height(PlaSpacing.m))
+                CircularProgressIndicator()
+                PlaMessage("Membaca isi APK")
+            }
+            loadError?.let { PlaMessage(it, isError = true) }
+            if (!isLoading && loadError == null) {
+                PlaSectionTitle("Ringkasan")
+                PlaInfoRow("Jumlah berkas", "${entries.size}")
+                PlaHairline(insetStart = false)
+                PlaInfoRow("Total ukuran", formatSize(totalSize))
+                PlaHairline(insetStart = false)
+                PlaInfoRow("Berkas dex", "$dexCount")
+                PlaHairline(insetStart = false)
+                PlaInfoRow("Pustaka native", "$soCount")
+
+                Spacer(Modifier.height(PlaSpacing.m))
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Cari berkas") },
+                    leadingIcon = { Icon(PlaIcons.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                selectedName?.let { name ->
+                    Spacer(Modifier.height(PlaSpacing.m))
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = MaterialTheme.shapes.large,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .padding(PlaSpacing.m)
+                                .heightIn(max = 240.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(PlaSpacing.s))
+                            if (isLoadingDetail) {
+                                CircularProgressIndicator()
+                            } else {
+                                selectedDetail?.let {
+                                    Text(
+                                        it,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
-            Text(
-                if (query.isBlank()) "Menampilkan ${filtered.size} entri, diurutkan berdasarkan path."
-                else "Menampilkan ${filtered.size} dari ${entries.size} entri.",
-                style = MaterialTheme.typography.bodySmall, color = Color.Gray
-            )
-            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(filtered) { entry ->
-                    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = { showEntry(entry) })) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(entry.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
-                            Text(
-                                "${formatSize(entry.size)} • terkompresi ${formatSize(entry.compressedSize)} • ${entry.methodLabel}",
-                                style = MaterialTheme.typography.bodySmall, color = Color.Gray
-                            )
+                PlaMessage(
+                    if (query.isBlank()) "${filtered.size} berkas"
+                    else "${filtered.size} dari ${entries.size} berkas"
+                )
+                if (filtered.isEmpty()) {
+                    PlaEmptyState("Tidak ada berkas cocok")
+                } else {
+                    LazyColumn(modifier = Modifier.weight(1f)) {
+                        itemsIndexed(filtered) { index, entry ->
+                            val subtitle = "${formatSize(entry.size)}, ${entry.methodLabel}"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = PlaSpacing.menuRow)
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = "${entry.name}, $subtitle"
+                                        role = Role.Button
+                                    }
+                                    .clickable { showEntry(entry) }
+                                    .padding(vertical = PlaSpacing.s),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        entry.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        subtitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                                Icon(
+                                    PlaIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            if (index < filtered.lastIndex) PlaHairline(insetStart = false)
                         }
                     }
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f).height(56.dp)) { Text("Kembali") }
-            OutlinedButton(onClick = onReport, modifier = Modifier.weight(1f).height(56.dp)) { Text("Hasil Pemeriksaan") }
-        }
+        Spacer(Modifier.height(PlaSpacing.m))
+        PlaSecondaryButton("Hasil pemeriksaan", onReport, icon = PlaIcons.Shield)
+        Spacer(Modifier.height(PlaSpacing.m))
     }
 }
 
@@ -941,7 +1056,7 @@ private fun BongkarScreen(
 private fun ReportScreen(
     report: SecurityReport,
     installMessage: String?,
-    onBack: () -> Unit,
+    onPickOther: () -> Unit,
     onInstall: () -> Unit
 ) {
     var confirmed by remember { mutableStateOf(false) }
@@ -949,151 +1064,259 @@ private fun ReportScreen(
         report.permissions.any { it.isDangerous && it.name.contains("ACCESSIBILITY") } ||
         report.riskScore >= 50
     val canInstall = !needsExplicitConfirm || confirmed
-    val levelColor = when (report.riskLevel) {
-        RiskLevel.AMAN -> Color(0xFF2E7D32)
-        RiskLevel.HATI_HATI -> Color(0xFFEF6C00)
-        RiskLevel.BERISIKO -> Color(0xFFC62828)
-    }
 
-    Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Indikator status utama: HIJAU = lolos & siap diinstal, MERAH = belum lolos, harus diperbaiki.
-        StatusBanner(
-            passed = report.riskLevel == RiskLevel.AMAN,
-            title = if (report.riskLevel == RiskLevel.AMAN) "Lolos — Siap Diinstal" else "Belum Lolos — Harus Diperbaiki",
-            message = if (report.riskLevel == RiskLevel.AMAN) {
-                "APK ini lolos pemeriksaan keamanan dan siap diinstal."
-            } else {
-                "APK ini belum lolos pemeriksaan. Baca alasan di bawah dan perbaiki dulu sebelum memasang."
-            }
-        )
-        Card(colors = CardDefaults.cardColors(containerColor = levelColor.copy(alpha = 0.15f))) {
-            Column(Modifier.padding(16.dp)) {
-                Text(
-                    "Skor Risiko: ${report.riskScore}/100 — ${report.riskLevel.label}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold, color = levelColor
-                )
-                report.reasons.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-            }
-        }
-        if (needsExplicitConfirm) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEBEE))) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        "PERINGATAN TEGAS: APK ini meminta izin sangat berbahaya atau skor risikonya tinggi.",
-                        fontWeight = FontWeight.Bold, color = Color(0xFFC62828)
-                    )
-                    Text(
-                        "Jangan lanjutkan bila Anda tidak mengenal sumber APK ini. " +
-                            "Centang di bawah ini hanya bila Anda benar-benar yakin dan memahami risikonya.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = confirmed, onCheckedChange = { confirmed = it })
-                        Text("Saya memahami risikonya dan tetap ingin memasang APK ini.")
-                    }
-                }
-            }
-        }
-        InfoCard("Aplikasi", "${report.appName}\nPaket: ${report.packageName}\nVersi: ${report.versionName ?: "-"} (${report.versionCode})\nFile: ${report.fileName} (${report.fileSizeBytes / 1024} KB)")
-        InfoCard("SHA-256", report.sha256)
-        InfoCard("Tanda tangan", report.signerInfo)
-        InfoCard(
-            "Aplikasi terinstal",
-            if (report.comparison.isInstalled)
-                "Sudah terinstal: ${report.comparison.installedVersionName} (${report.comparison.installedVersionCode}) — APK ini: ${report.comparison.comparison}"
-            else "Belum terinstal di perangkat ini."
-        )
-        Text("Izin yang diminta (${report.permissions.size}, berbahaya: ${report.dangerousCount})", fontWeight = FontWeight.Bold)
-        if (report.permissions.isEmpty()) {
-            Text("Tidak ada izin yang diminta.", style = MaterialTheme.typography.bodySmall)
-        } else {
-            report.permissions.forEach { p ->
-                Card(colors = CardDefaults.cardColors(
-                    containerColor = if (p.isDangerous) Color(0xFFFFF3E0) else Color(0xFFF5F5F5)
-                )) {
-                    Column(Modifier.padding(10.dp)) {
-                        Text(
-                            (if (p.isDangerous) "⚠ " else "") + p.name,
-                            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold
-                        )
-                        if (p.isDangerous) Text(p.riskExplanation, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-        installMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        Button(
-            onClick = onInstall, enabled = canInstall,
-            modifier = Modifier.fillMaxWidth().height(64.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = levelColor)
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
         ) {
-            Text(
-                if (canInstall) "Instal Sekarang" else "Centang peringatan dulu untuk menginstal",
-                style = MaterialTheme.typography.titleMedium
+            PlaStatusBanner(
+                status = when (report.riskLevel) {
+                    RiskLevel.AMAN -> PlaStatus.HIJAU
+                    RiskLevel.HATI_HATI -> PlaStatus.KUNING
+                    RiskLevel.BERISIKO -> PlaStatus.MERAH
+                },
+                title = when (report.riskLevel) {
+                    RiskLevel.AMAN -> "Aman dipasang"
+                    RiskLevel.HATI_HATI -> "Hati-hati"
+                    RiskLevel.BERISIKO -> "Berisiko"
+                },
+                message = when (report.riskLevel) {
+                    RiskLevel.AMAN -> "Lolos pemeriksaan keamanan"
+                    RiskLevel.HATI_HATI -> "Baca alasan, lalu putuskan"
+                    RiskLevel.BERISIKO -> "Jangan pasang bila sumber tidak dikenal"
+                }
             )
-        }
-        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Pilih APK Lain") }
-    }
-}
 
-@Composable
-private fun InfoCard(title: String, body: String) {
-    Card {
-        Column(Modifier.padding(12.dp)) {
-            Text(title, fontWeight = FontWeight.Bold)
-            Text(body, style = MaterialTheme.typography.bodySmall)
+            PlaSectionTitle("Skor risiko")
+            PlaInfoRow("Skor", "${report.riskScore} dari 100, ${report.riskLevel.label}")
+            report.reasons.forEach { reason ->
+                PlaHairline(insetStart = false)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = PlaSpacing.touchMin)
+                        .semantics(mergeDescendants = true) { contentDescription = reason }
+                        .padding(vertical = PlaSpacing.s),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Spacer(Modifier.width(PlaSpacing.m))
+                    Text(reason, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+
+            if (needsExplicitConfirm) {
+                Spacer(Modifier.height(PlaSpacing.m))
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(PlaSpacing.m)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(PlaIcons.Warning, contentDescription = null)
+                            Spacer(Modifier.width(PlaSpacing.s))
+                            Text(
+                                "Risiko tinggi",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.height(PlaSpacing.s))
+                        Text(
+                            "Sumber tidak dikenal? Jangan pasang.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        PlaCheckRow(
+                            text = "Saya paham risikonya",
+                            checked = confirmed,
+                            onCheckedChange = { confirmed = it }
+                        )
+                    }
+                }
+            }
+
+            PlaSectionTitle("Aplikasi")
+            PlaInfoRow("Nama", report.appName)
+            PlaHairline(insetStart = false)
+            PlaInfoRow("Paket", report.packageName)
+            PlaHairline(insetStart = false)
+            PlaInfoRow("Versi", "${report.versionName ?: "-"} (${report.versionCode})")
+            PlaHairline(insetStart = false)
+            PlaInfoRow("Berkas", "${report.fileName}, ${formatSize(report.fileSizeBytes)}")
+            PlaHairline(insetStart = false)
+            PlaInfoRow(
+                "Sudah terpasang",
+                if (report.comparison.isInstalled) {
+                    val relation = when (report.comparison.comparison) {
+                        "BARU" -> "APK ini lebih baru"
+                        "LAMA" -> "APK ini lebih lama"
+                        "SAMA" -> "Versi sama"
+                        else -> report.comparison.comparison
+                    }
+                    "${report.comparison.installedVersionName ?: "-"}, $relation"
+                } else "Belum terpasang"
+            )
+            PlaHairline(insetStart = false)
+            PlaInfoRow("Tanda tangan", report.signerInfo)
+            PlaHairline(insetStart = false)
+            PlaInfoRow("SHA-256", report.sha256)
+
+            PermissionSection(report.permissions, report.dangerousCount)
+            Spacer(Modifier.height(PlaSpacing.l))
         }
+
+        if (needsExplicitConfirm && !confirmed) {
+            PlaMessage("Centang dulu untuk memasang")
+        }
+        installMessage?.let { PlaMessage(it) }
+        PlaPrimaryButton(
+            text = "Pasang sekarang",
+            onClick = onInstall,
+            enabled = canInstall,
+            icon = PlaIcons.Install
+        )
+        Spacer(Modifier.height(PlaSpacing.s))
+        PlaSecondaryButton("Pilih APK lain", onPickOther, icon = PlaIcons.FileApk)
+        Spacer(Modifier.height(PlaSpacing.m))
     }
 }
 
 @Composable
 private fun HistoryScreen(
     entries: List<HistoryEntry>,
-    onBack: () -> Unit,
     onClear: () -> Unit
 ) {
     val fmt = remember { SimpleDateFormat("dd MMM yyyy HH:mm", Locale("id", "ID")) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Riwayat Pemeriksaan & Instalasi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    var expandedIndex by remember { mutableStateOf(-1) }
+    var showClearDialog by remember { mutableStateOf(false) }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text("Hapus riwayat?") },
+            text = { Text("Semua catatan dihapus.") },
+            confirmButton = {
+                TextButton(onClick = { showClearDialog = false; onClear() }) {
+                    Text("Hapus")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) { Text("Batal") }
+            }
+        )
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
         if (entries.isEmpty()) {
-            Text("Belum ada riwayat.")
+            PlaEmptyState("Belum ada riwayat")
         } else {
-            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(entries) { e ->
-                    // Titik status: HIJAU = lolos/terinstal, MERAH = bermasalah/gagal.
-                    val entryPassed = e.result == "TERINSTAL" ||
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                itemsIndexed(entries) { index, e ->
+                    val passed = e.result == "TERINSTAL" ||
                         (e.result == "DIPERIKSA" && e.riskLevel == "Aman")
-                    val entryColor = if (entryPassed) Color(0xFF2E7D32) else Color(0xFFC62828)
-                    Card {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val resultWord = when (e.result) {
+                        "TERINSTAL" -> "Terpasang"
+                        "DIPERIKSA" -> "Diperiksa"
+                        "DIBATALKAN" -> "Dibatalkan"
+                        "GAGAL" -> "Gagal"
+                        else -> e.result
+                    }
+                    val statusWord = if (passed) "HIJAU" else "MERAH"
+                    val subtitle = "$statusWord, ${e.riskLevel} ${e.riskScore} dari 100, $resultWord"
+                    val date = fmt.format(Date(e.timestampMillis))
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = PlaSpacing.menuRow)
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription =
+                                        "${e.appName}, $subtitle, $date. Ketuk untuk detail."
+                                    role = Role.Button
+                                }
+                                .clickable {
+                                    expandedIndex = if (expandedIndex == index) -1 else index
+                                }
+                                .padding(vertical = PlaSpacing.s),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Box(
-                                modifier = Modifier.size(16.dp).background(entryColor, CircleShape)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text("${e.appName} (${e.packageName})", fontWeight = FontWeight.Bold)
-                                Text(
-                                    (if (entryPassed) "● HIJAU — Lolos" else "● MERAH — Bermasalah") +
-                                        " • ${e.riskLevel} (${e.riskScore}/100) • ${e.result}",
-                                    style = MaterialTheme.typography.bodySmall
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (passed) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.errorContainer
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    if (passed) PlaIcons.Check else PlaIcons.Warning,
+                                    contentDescription = null,
+                                    tint = if (passed) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    },
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                Text("Versi: ${e.versionName ?: "-"}")
-                                Text("SHA-256: ${e.sha256.take(16)}…")
-                                Text("Jalur: ${e.installMethod}")
-                                Text(fmt.format(Date(e.timestampMillis)), style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                            }
+                            Spacer(Modifier.width(PlaSpacing.m))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    e.appName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    subtitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                date,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (expandedIndex == index) {
+                            Column(modifier = Modifier.padding(start = 56.dp)) {
+                                PlaInfoRow("Paket", e.packageName)
+                                PlaHairline(insetStart = false)
+                                PlaInfoRow("Versi", e.versionName ?: "-")
+                                PlaHairline(insetStart = false)
+                                PlaInfoRow("Jalur", e.installMethod)
+                                PlaHairline(insetStart = false)
+                                PlaInfoRow("SHA-256", e.sha256.take(16) + "…")
                             }
                         }
                     }
+                    if (index < entries.lastIndex) PlaHairline()
                 }
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f).height(56.dp)) { Text("Kembali") }
-            OutlinedButton(onClick = onClear, modifier = Modifier.weight(1f).height(56.dp)) { Text("Hapus Riwayat") }
+            Spacer(Modifier.height(PlaSpacing.m))
+            PlaSecondaryButton(
+                "Hapus riwayat",
+                onClick = { showClearDialog = true },
+                icon = PlaIcons.Trash
+            )
+            Spacer(Modifier.height(PlaSpacing.m))
         }
     }
 }
@@ -1105,166 +1328,183 @@ private fun InstalledScreen(
     error: String?,
     selected: InstalledAppInfo?,
     onSelect: (InstalledAppInfo) -> Unit,
-    onBackToList: () -> Unit,
-    onBack: () -> Unit,
     onRefresh: () -> Unit,
     onOpenApp: (InstalledAppInfo) -> Unit
 ) {
     if (selected != null) {
-        InstalledDetailScreen(
-            app = selected,
-            onBack = onBackToList,
-            onOpenApp = onOpenApp
-        )
+        InstalledDetailScreen(app = selected, onOpenApp = onOpenApp)
         return
     }
-    val fmt = remember { SimpleDateFormat("dd MMM yyyy HH:mm", Locale("id", "ID")) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Aplikasi Terinstal", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            "Daftar aplikasi yang dipasang pengguna, bukan aplikasi sistem. " +
-                "Ketuk satu aplikasi untuk melihat detailnya. Aplikasi biasa tidak bisa membaca " +
-                "isi crash log aplikasi lain, jadi yang dicek adalah status aktif, bisa dibuka, " +
-                "versi, sumber instalasi, tanda tangan, dan izin.",
-            style = MaterialTheme.typography.bodySmall, color = Color.Gray
-        )
+    Column(modifier = Modifier.fillMaxSize()) {
         if (isLoading) {
+            Spacer(Modifier.height(PlaSpacing.m))
             CircularProgressIndicator()
-            Text("Memuat daftar aplikasi…", style = MaterialTheme.typography.bodyMedium)
+            PlaMessage("Memuat aplikasi")
         }
-        error?.let { Text(it, color = Color.Red) }
+        error?.let { PlaMessage(it, isError = true) }
         if (!isLoading && error == null && apps.isEmpty()) {
-            Text("Belum ada aplikasi pengguna yang ditemukan.")
-        } else if (!isLoading) {
+            PlaEmptyState("Belum ada aplikasi pengguna")
+        } else if (!isLoading && error == null) {
             val problemCount = apps.count { !it.isHealthy }
-            Text(
-                "Total: ${apps.size} aplikasi • " +
-                    if (problemCount == 0) "● HIJAU — semua sehat" else "● MERAH — $problemCount perlu diperiksa",
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold
+            PlaStatusBanner(
+                status = if (problemCount == 0) PlaStatus.HIJAU else PlaStatus.MERAH,
+                title = if (problemCount == 0) "Semua sehat" else "$problemCount perlu diperiksa",
+                message = "${apps.size} aplikasi pengguna"
             )
-            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(apps) { app ->
-                    val dotColor = if (app.isHealthy) Color(0xFF2E7D32) else Color(0xFFC62828)
-                    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = { onSelect(app) })) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier.size(16.dp).background(dotColor, CircleShape)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(app.appName, fontWeight = FontWeight.Bold)
-                                Text(app.packageName, style = MaterialTheme.typography.bodySmall)
-                                Text(
-                                    "Versi: ${app.versionName ?: "-"} • Sumber: ${app.installSourceLabel} • " +
-                                        if (app.isHealthy) "● HIJAU — Sehat" else "● MERAH — Perlu Diperiksa",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Text(
-                                    "Diperbarui: ${fmt.format(Date(app.lastUpdateTimeMillis))}",
-                                    style = MaterialTheme.typography.bodySmall, color = Color.Gray
-                                )
+            Spacer(Modifier.height(PlaSpacing.s))
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                itemsIndexed(apps) { index, app ->
+                    val statusWord = if (app.isHealthy) "HIJAU, sehat" else "MERAH, perlu diperiksa"
+                    val subtitle = "${app.versionName ?: "-"}, ${app.installSourceLabel}"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = PlaSpacing.menuRow)
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "${app.appName}, $subtitle, $statusWord"
+                                role = Role.Button
                             }
-                            Text("›", style = MaterialTheme.typography.headlineMedium, color = Color.Gray)
+                            .clickable { onSelect(app) }
+                            .padding(vertical = PlaSpacing.s),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (app.isHealthy) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.errorContainer
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                app.appName.firstOrNull()?.uppercase() ?: "?",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (app.isHealthy) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                }
+                            )
                         }
+                        Spacer(Modifier.width(PlaSpacing.m))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                app.appName,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                subtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            PlaIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
+                    if (index < apps.lastIndex) PlaHairline()
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f).height(56.dp)) { Text("Kembali") }
-            OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f).height(56.dp)) { Text("Muat Ulang") }
-        }
+        Spacer(Modifier.height(PlaSpacing.m))
+        PlaSecondaryButton("Muat ulang", onRefresh, enabled = !isLoading, icon = PlaIcons.Refresh)
+        Spacer(Modifier.height(PlaSpacing.m))
     }
 }
 
 @Composable
 private fun InstalledDetailScreen(
     app: InstalledAppInfo,
-    onBack: () -> Unit,
     onOpenApp: (InstalledAppInfo) -> Unit
 ) {
     val fmt = remember { SimpleDateFormat("dd MMM yyyy HH:mm", Locale("id", "ID")) }
-    Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        StatusBanner(
-            passed = app.isHealthy,
-            title = if (app.isHealthy) "Sehat" else "Perlu Diperiksa",
-            message = if (app.isHealthy) {
-                "Aplikasi ini aktif, bisa dibuka, dan tidak menunjukkan masalah yang bisa diamati."
-            } else {
-                "Aplikasi ini menunjukkan masalah. Baca alasan di bawah dan perbaiki dulu."
-            }
-        )
-        Card {
-            Column(Modifier.padding(16.dp)) {
-                Text("Alasan penilaian", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                app.healthReasons.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-            }
-        }
-        InfoCard(
-            "Aplikasi",
-            "${app.appName}\nPaket: ${app.packageName}\nVersi: ${app.versionName ?: "-"} (${app.versionCode})"
-        )
-        InfoCard(
-            "Instalasi",
-            "Dipasang: ${fmt.format(Date(app.firstInstallTimeMillis))}\n" +
-                "Terakhir diperbarui: ${fmt.format(Date(app.lastUpdateTimeMillis))}"
-        )
-        InfoCard(
-            "Sumber instalasi (jujur, apa adanya)",
-            "Sumber: ${app.installSourceLabel}\n" +
-                "Paket installer: ${app.installSourcePackage ?: "tidak diketahui"}\n" +
-                "Sumber ini dibaca dari sistem Android dan tidak diubah oleh aplikasi ini."
-        )
-        InfoCard(
-            "Status",
-            "Aktif: ${if (app.isEnabled) "Ya" else "Tidak — nonaktif"}\n" +
-                "Bisa dibuka: ${if (app.canLaunch) "Ya" else "Tidak"}"
-        )
-        InfoCard("Tanda tangan", app.signerInfo)
-        Text(
-            "Izin yang diminta (${app.permissions.size}, berbahaya: ${app.dangerousCount})",
-            fontWeight = FontWeight.Bold
-        )
-        if (app.permissions.isEmpty()) {
-            Text("Tidak ada izin yang diminta.", style = MaterialTheme.typography.bodySmall)
-        } else {
-            app.permissions.forEach { p ->
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (p.isDangerous) Color(0xFFFFF3E0) else Color(0xFFF5F5F5)
-                    )
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+        ) {
+            PlaStatusBanner(
+                status = if (app.isHealthy) PlaStatus.HIJAU else PlaStatus.MERAH,
+                title = if (app.isHealthy) "Sehat" else "Perlu diperiksa",
+                message = if (app.isHealthy) "Aktif dan bisa dibuka"
+                else "Baca alasan di bawah"
+            )
+
+            PlaSectionTitle("Alasan")
+            app.healthReasons.forEachIndexed { index, reason ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = PlaSpacing.touchMin)
+                        .semantics(mergeDescendants = true) { contentDescription = reason }
+                        .padding(vertical = PlaSpacing.s),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.padding(10.dp)) {
-                        Text(
-                            (if (p.isDangerous) "⚠ " else "") + p.name,
-                            style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold
-                        )
-                        if (p.isDangerous) Text(p.riskExplanation, style = MaterialTheme.typography.bodySmall)
-                    }
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Spacer(Modifier.width(PlaSpacing.m))
+                    Text(reason, style = MaterialTheme.typography.bodyLarge)
                 }
+                if (index < app.healthReasons.lastIndex) PlaHairline(insetStart = false)
             }
+
+            PlaSectionTitle("Aplikasi")
+            PlaInfoRow("Nama", app.appName)
+            PlaHairline(insetStart = false)
+            PlaInfoRow("Paket", app.packageName)
+            PlaHairline(insetStart = false)
+            PlaInfoRow("Versi", "${app.versionName ?: "-"} (${app.versionCode})")
+            PlaHairline(insetStart = false)
+            PlaStateRow("Aktif", app.isEnabled, "Ya", "Tidak")
+            PlaHairline(insetStart = false)
+            PlaStateRow("Bisa dibuka", app.canLaunch, "Ya", "Tidak")
+
+            PlaSectionTitle("Pemasangan")
+            PlaInfoRow("Sumber", app.installSourceLabel)
+            PlaHairline(insetStart = false)
+            PlaInfoRow("Paket installer", app.installSourcePackage ?: "Tidak diketahui")
+            PlaHairline(insetStart = false)
+            PlaInfoRow("Dipasang", fmt.format(Date(app.firstInstallTimeMillis)))
+            PlaHairline(insetStart = false)
+            PlaInfoRow("Diperbarui", fmt.format(Date(app.lastUpdateTimeMillis)))
+            PlaHairline(insetStart = false)
+            PlaInfoRow("Tanda tangan", app.signerInfo)
+
+            PermissionSection(app.permissions, app.dangerousCount)
+            Spacer(Modifier.height(PlaSpacing.l))
         }
         if (app.canLaunch) {
-            Button(
+            PlaPrimaryButton(
+                "Buka aplikasi",
                 onClick = { onOpenApp(app) },
-                modifier = Modifier.fillMaxWidth().height(64.dp)
-            ) {
-                Text("Buka Aplikasi", style = MaterialTheme.typography.titleMedium)
-            }
+                icon = PlaIcons.Open
+            )
+            Spacer(Modifier.height(PlaSpacing.m))
         }
-        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Kembali ke Daftar") }
     }
 }
 
 /**
- * Layar Sambungan ADB (tanpa Shizuku).
- *
- * Semua aksi yang menyentuh jaringan dipanggil lewat lambda dari
- * PlaInstallerApp dan sudah berjalan di benang latar; layar ini
- * hanya menampilkan status dan tombol besar ala WhatsApp.
+ * Layar Sambungan ADB (tanpa Shizuku). Semua aksi jaringan dipanggil
+ * lewat lambda dari PlaInstallerApp dan berjalan di benang latar;
+ * layar ini hanya menampilkan status dan tindakan.
  */
 @Composable
 private fun AdbScreen(
@@ -1273,7 +1513,6 @@ private fun AdbScreen(
     message: String?,
     pairCode: String,
     onPairCodeChange: (String) -> Unit,
-    onBack: () -> Unit,
     onRefresh: () -> Unit,
     onOpenWirelessSettings: () -> Unit,
     onEnableWireless: () -> Unit,
@@ -1285,129 +1524,101 @@ private fun AdbScreen(
     onStartPairingService: () -> Unit
 ) {
     val ready = status.connected && status.paired
-    Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text("Sambungan ADB", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            "ADB bawaan ke HP sendiri lewat debugging nirkabel, tanpa " +
-                "Shizuku. Sesudah tersambung, PLA Installer bisa menjalankan " +
-                "perintah shell sebagai pengguna shell — misalnya memeriksa " +
-                "sumber instalasi sebuah paket — dan instalasi dicatat " +
-                "di Riwayat sebagai jalur ADB.",
-            style = MaterialTheme.typography.bodySmall, color = Color.Gray
-        )
-        StatusBanner(
-            passed = ready,
-            title = if (ready) "ADB Tersambung" else "ADB Belum Tersambung",
-            message = if (ready) {
-                "Sambungan ADB sudah berpasangan dan tersambung. Instalasi yang dimulai " +
-                    "sekarang akan dicatat sebagai jalur ADB."
-            } else {
-                "Ikuti langkah di bawah: buka Debugging Nirkabel, pasangkan " +
-                    "dengan kode 6 digit, lalu sambungkan."
+    // Baris tindakan tidak jalan selagi proses ADB berjalan.
+    val guard: (() -> Unit) -> () -> Unit = { action -> { if (!isBusy) action() } }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+        ) {
+            PlaStatusBanner(
+                status = if (ready) PlaStatus.HIJAU else PlaStatus.MERAH,
+                title = if (ready) "ADB tersambung" else "ADB belum tersambung",
+                message = if (ready) "Pemasangan dicatat jalur ADB"
+                else "Pasangkan kode, lalu sambungkan"
+            )
+
+            PlaSectionTitle("Status")
+            PlaStateRow("Opsi pengembang", status.devOptionsOn, "Aktif", "Belum aktif")
+            PlaHairline()
+            PlaStateRow("Debugging nirkabel", status.wirelessDebugOn, "Aktif", "Belum aktif")
+            PlaHairline()
+            PlaStateRow("Berpasangan", status.paired, "Ya", "Belum")
+            PlaHairline()
+            PlaStateRow("Tersambung", status.connected, "Ya", "Belum")
+            PlaHairline()
+            PlaStateRow("Izin secure", status.secureGranted, "Diberikan", "Belum diberikan")
+            if (status.lastError.isNotEmpty()) {
+                PlaMessage("Catatan: ${status.lastError}", isError = true)
             }
-        )
-        InfoCard(
-            "Status",
-            "Opsi Pengembang: ${if (status.devOptionsOn) "● HIJAU — aktif" else "● MERAH — belum aktif"}\n" +
-                "Debugging Nirkabel: ${if (status.wirelessDebugOn) "● HIJAU — aktif" else "● MERAH — belum aktif"}\n" +
-                "Sudah Berpasangan: ${if (status.paired) "● HIJAU — ya" else "● MERAH — belum"}\n" +
-                "Tersambung: ${if (status.connected) "● HIJAU — ya" else "● MERAH — belum"}\n" +
-                "WRITE_SECURE_SETTINGS: ${if (status.secureGranted) "● HIJAU — sudah diberikan" else "● MERAH — belum diberikan"}"
-        )
-        if (status.lastError.isNotEmpty()) {
-            Text("Catatan terakhir: ${status.lastError}", style = MaterialTheme.typography.bodySmall, color = Color.Red)
-        }
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Langkah pairing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("1. Ketuk tombol Buka Debugging Nirkabel di bawah.", style = MaterialTheme.typography.bodyMedium)
-                Text("2. Di layar itu, ketuk \"Sambungkan perangkat dengan kode penyambungan\" sampai kode 6 angka tampil.", style = MaterialTheme.typography.bodyMedium)
-                Text("3. Ketik kode 6 angka itu di kolom bawah, lalu ketuk Pasangkan. Jendela kodenya harus tetap terbuka.", style = MaterialTheme.typography.bodyMedium)
-                Text("4. Kalau mau mengetik tanpa keluar dari layar kode, ketuk Tampilkan Kolom Kode di Notifikasi, lalu tarik tirai notifikasi dan ketik kodenya di sana.", style = MaterialTheme.typography.bodyMedium)
+
+            PlaSectionTitle("Langkah pairing")
+            PlaInfoRow("Langkah 1", "Buka Debugging Nirkabel")
+            PlaHairline(insetStart = false)
+            PlaInfoRow("Langkah 2", "Ketuk sambungkan dengan kode")
+            PlaHairline(insetStart = false)
+            PlaInfoRow("Langkah 3", "Ketik kode 6 angka di bawah")
+
+            Spacer(Modifier.height(PlaSpacing.m))
+            OutlinedTextField(
+                value = pairCode,
+                onValueChange = onPairCodeChange,
+                label = { Text("Kode 6 angka") },
+                supportingText = { Text("Dari jendela penyambungan") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (isBusy) {
+                Spacer(Modifier.height(PlaSpacing.m))
+                CircularProgressIndicator()
             }
+            message?.let { PlaMessage(it) }
+
+            PlaSectionTitle("Penyambungan")
+            PlaMenuRow(
+                PlaIcons.Plug, "Buka Debugging Nirkabel", "Di Pengaturan HP",
+                guard(onOpenWirelessSettings)
+            )
+            PlaHairline()
+            PlaMenuRow(
+                PlaIcons.Key, "Kolom kode di notifikasi", "Ketik tanpa keluar layar kode",
+                guard(onShowCodeNotification)
+            )
+            PlaHairline()
+            PlaMenuRow(
+                PlaIcons.Refresh, "Pasangkan di latar", "Lewat layanan latar",
+                guard(onStartPairingService)
+            )
+
+            PlaSectionTitle("Sambungan")
+            PlaMenuRow(PlaIcons.Check, "Sambungkan", "Ke ADB HP ini", guard(onConnect))
+            PlaHairline()
+            PlaMenuRow(PlaIcons.Unlink, "Putuskan", "Putus sambungan ADB", guard(onDisconnect))
+            PlaHairline()
+            PlaMenuRow(PlaIcons.Refresh, "Muat ulang status", null, guard(onRefresh))
+
+            PlaSectionTitle("Lainnya")
+            PlaMenuRow(
+                PlaIcons.Key, "Beri izin secure", "WRITE_SECURE_SETTINGS",
+                guard(onGrantSecure)
+            )
+            PlaHairline()
+            PlaMenuRow(
+                PlaIcons.Plug, "Aktifkan debugging", "Nyalakan debugging nirkabel",
+                guard(onEnableWireless)
+            )
+            Spacer(Modifier.height(PlaSpacing.l))
         }
-        OutlinedTextField(
-            value = pairCode,
-            onValueChange = onPairCodeChange,
-            label = { Text("Kode penyambungan 6 angka") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            singleLine = true,
-            enabled = !isBusy,
-            modifier = Modifier.fillMaxWidth()
+
+        PlaPrimaryButton(
+            text = if (!status.paired) "Pasangkan" else "Sambungkan",
+            onClick = if (!status.paired) onPair else onConnect,
+            enabled = !isBusy && (status.paired || pairCode.length == 6),
+            icon = PlaIcons.Plug
         )
-        if (isBusy) CircularProgressIndicator()
-        message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        Button(
-            onClick = onOpenWirelessSettings,
-            enabled = !isBusy,
-            modifier = Modifier.fillMaxWidth().height(64.dp)
-        ) {
-            Text("Buka Debugging Nirkabel", style = MaterialTheme.typography.titleMedium)
-        }
-        Button(
-            onClick = onShowCodeNotification,
-            enabled = !isBusy,
-            modifier = Modifier.fillMaxWidth().height(64.dp)
-        ) {
-            Text("Tampilkan Kolom Kode di Notifikasi", style = MaterialTheme.typography.titleMedium)
-        }
-        Button(
-            onClick = onPair,
-            enabled = !isBusy && pairCode.length == 6,
-            modifier = Modifier.fillMaxWidth().height(64.dp)
-        ) {
-            Text("Pasangkan", style = MaterialTheme.typography.titleMedium)
-        }
-        Button(
-            onClick = onConnect,
-            enabled = !isBusy,
-            modifier = Modifier.fillMaxWidth().height(64.dp)
-        ) {
-            Text("Sambungkan", style = MaterialTheme.typography.titleMedium)
-        }
-        Button(
-            onClick = onStartPairingService,
-            enabled = !isBusy && pairCode.length == 6,
-            modifier = Modifier.fillMaxWidth().height(64.dp)
-        ) {
-            Text("Pasangkan Lewat Layanan Latar", style = MaterialTheme.typography.titleMedium)
-        }
-        OutlinedButton(
-            onClick = onGrantSecure,
-            enabled = !isBusy,
-            modifier = Modifier.fillMaxWidth().height(56.dp)
-        ) { Text("Beri Izin Secure") }
-        OutlinedButton(
-            onClick = onEnableWireless,
-            enabled = !isBusy,
-            modifier = Modifier.fillMaxWidth().height(56.dp)
-        ) { Text("Aktifkan Debugging Nirkabel") }
-        OutlinedButton(
-            onClick = onDisconnect,
-            enabled = !isBusy,
-            modifier = Modifier.fillMaxWidth().height(56.dp)
-        ) { Text("Putuskan") }
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Batasan yang jujur", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    "Lewat shell ADB, nama installer bisa diubah di Android sebelum 14, " +
-                        "tapi di Android 14 ke atas paket asal tidak bisa diubah lagi, " +
-                        "jadi hasilnya bisa berbeda tiap HP. PLA Installer tidak mengubah " +
-                        "nama installer menjadi Play Store secara diam-diam, tidak " +
-                        "menonaktifkan Play Protect, dan tidak memasang tanpa persetujuan " +
-                        "pengguna. Sambungan ADB mati sesudah HP dinyalakan ulang dan " +
-                        "harus disambungkan lagi.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f).height(56.dp)) { Text("Kembali") }
-            OutlinedButton(onClick = onRefresh, modifier = Modifier.weight(1f).height(56.dp)) { Text("Muat Ulang Status") }
-        }
+        Spacer(Modifier.height(PlaSpacing.m))
     }
 }

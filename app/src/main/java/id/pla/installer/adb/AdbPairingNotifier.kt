@@ -40,7 +40,7 @@ object AdbPairingNotifier {
                 CHANNEL_ID, "Penyambungan ADB",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Kolom kode dan hasil penyambungan ADB PLA Installer"
+                description = "Kode dan hasil penyambungan ADB"
                 setShowBadge(false)
             }
             manager(ctx).createNotificationChannel(ch)
@@ -67,17 +67,17 @@ object AdbPairingNotifier {
 
     private fun codeAction(ctx: Context): NotificationCompat.Action {
         val remoteInput = RemoteInput.Builder(KEY_CODE)
-            .setLabel("Kode penyambungan 6 angka")
+            .setLabel("Kode 6 angka")
             .build()
         return NotificationCompat.Action.Builder(
-            android.R.drawable.ic_dialog_info, "Kirim Kode", codePendingIntent(ctx)
+            android.R.drawable.ic_dialog_info, "Kirim kode", codePendingIntent(ctx)
         ).addRemoteInput(remoteInput).build()
     }
 
     private fun baseBuilder(ctx: Context, text: String): NotificationCompat.Builder =
         NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("Sambungkan ADB — PLA Installer")
+            .setContentTitle("Sambungkan ADB")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openScreenIntent(ctx))
@@ -89,11 +89,8 @@ object AdbPairingNotifier {
     fun showCodeEntry(ctx: Context, note: String? = null) {
         ensureChannel(ctx)
         val text = note
-            ?: "Kode 6 angka sedang tampil di layar Debugging Nirkabel. " +
-            "Ketik kodenya lewat tombol Kirim Kode di notifikasi ini — " +
-            "Anda tidak perlu keluar dari layar kode itu. Bila jendela " +
-            "kodenya belum tampil: di Debugging Nirkabel, ketuk " +
-            "\"Sambungkan perangkat dengan kode penyambungan\"."
+            ?: "Ketik kode 6 angka lewat Kirim kode. " +
+            "Belum tampil? Ketuk sambungkan dengan kode."
         val notif = baseBuilder(ctx, text)
             .addAction(codeAction(ctx))
             .setOngoing(true)
@@ -110,8 +107,7 @@ object AdbPairingNotifier {
         ensureChannel(ctx)
         return baseBuilder(
             ctx,
-            "Kode diterima. Sedang memasangkan dan menyambung ADB di latar… " +
-                "Biarkan jendela kode di Debugging Nirkabel tetap terbuka sampai ada pemberitahuan hasil."
+            "Memasangkan ADB. Jendela kode tetap terbuka."
         )
             .setOngoing(true)
             .setAutoCancel(false)
