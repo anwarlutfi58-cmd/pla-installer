@@ -79,12 +79,26 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+    // Uji semantik Standar Akses PLA berjalan di JVM (Robolectric)
+    // di CI, tanpa emulator: pohon semantik yang sama yang dibaca
+    // pembaca layar diperiksa sebelum rilis.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+    lint {
+        // Pemeriksaan aksesibilitas lint (label hilang dan kawan-
+        // kawan) adalah syarat rilis, bukan saran.
+        abortOnError = true
+    }
 }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
+    testImplementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.5")
@@ -103,4 +117,9 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("org.robolectric:robolectric:4.13")
 }

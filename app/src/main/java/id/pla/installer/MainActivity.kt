@@ -10,7 +10,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,7 +36,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -55,10 +54,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -71,8 +73,11 @@ import id.pla.design.PlaEmptyState
 import id.pla.design.PlaHairline
 import id.pla.design.PlaIcons
 import id.pla.design.PlaInfoRow
+import id.pla.design.PlaLiveStatus
+import id.pla.design.PlaLoading
 import id.pla.design.PlaMenuRow
 import id.pla.design.PlaPrimaryButton
+import id.pla.design.PlaScreen
 import id.pla.design.PlaSecondaryButton
 import id.pla.design.PlaSectionTitle
 import id.pla.design.PlaSpacing
@@ -211,6 +216,7 @@ fun PlaInstallerApp(
     var selectedInstalledApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
     var isLoadingInstalled by remember { mutableStateOf(false) }
     var installedError by remember { mutableStateOf<String?>(null) }
+    var installedMessage by remember { mutableStateOf<String?>(null) }
     // Sambungan ADB (tanpa Shizuku).
     var adbStatus by remember { mutableStateOf(InstallerAdb.status()) }
     var adbBusy by remember { mutableStateOf(false) }
@@ -230,6 +236,7 @@ fun PlaInstallerApp(
     val loadInstalledApps: () -> Unit = {
         isLoadingInstalled = true
         installedError = null
+        installedMessage = null
         selectedInstalledApp = null
         screen = Screen.INSTALLED
         Thread {
@@ -384,11 +391,26 @@ fun PlaInstallerApp(
         Screen.BONGKAR -> "Bongkar APK"
     }
 
+    // Nama panel unik per layar (Standar Akses PLA): pindah layar
+    // terdengar di pembaca layar mana pun.
+    val paneTitle = when (screen) {
+        Screen.HOME -> "Beranda PLA Installer"
+        Screen.REPORT -> "Hasil pemeriksaan"
+        Screen.HISTORY -> "Riwayat PLA Installer"
+        Screen.INSTALLED -> selectedInstalledApp?.let { "Detail ${it.appName}" }
+            ?: "Aplikasi terpasang"
+        Screen.ADB -> "Sambungan ADB"
+        Screen.HELP -> "Bantuan PLA Installer"
+        Screen.BONGKAR -> "Bongkar APK"
+    }
+
     PlaTheme {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
         ) {
+            key(paneTitle) {
+            PlaScreen(title = paneTitle) {
             Column(modifier = Modifier.fillMaxSize()) {
                 PlaTopBar(
                     title = topTitle,
@@ -453,11 +475,8 @@ fun PlaInstallerApp(
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                                         !context.packageManager.canRequestPackageInstalls()
                                     ) {
-                                        Toast.makeText(
-                                            context,
-                                            "Aktifkan izin pasang di Pengaturan",
-                                            Toast.LENGTH_LONG
-                                        ).show()
+                                        installMessage =
+                                            "Aktifkan izin pasang di Pengaturan"
                                         requestInstallPermission.launch(
                                             Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
                                                 .setData(Uri.parse("package:${context.packageName}"))
@@ -489,6 +508,7 @@ fun PlaInstallerApp(
                             apps = installedApps,
                             isLoading = isLoadingInstalled,
                             error = installedError,
+                            message = installedMessage,
                             selected = selectedInstalledApp,
                             onSelect = { selectedInstalledApp = it },
                             onRefresh = { loadInstalledApps() },
@@ -498,10 +518,7 @@ fun PlaInstallerApp(
                                 if (launch != null) {
                                     context.startActivity(launch)
                                 } else {
-                                    Toast.makeText(
-                                        context, "Aplikasi tidak bisa dibuka",
-                                        Toast.LENGTH_LONG
-                                    ).show()
+                                    installedMessage = "Aplikasi tidak bisa dibuka"
                                 }
                             }
                         )
@@ -514,7 +531,11 @@ fun PlaInstallerApp(
                                 pairCode = it.filter { c -> c.isDigit() }.take(6)
                             },
                             onRefresh = { refreshAdb() },
-                            onOpenWirelessSettings = { openWirelessDebugSettings(context) },
+                            onOpenWirelessSettings = {
+                                if (!openWirelessDebugSettings(context)) {
+                                    adbMessage = "Pengaturan tidak bisa dibuka"
+                                }
+                            },
                             onEnableWireless = {
                                 adbBusy = true
                                 adbMessage = null
@@ -615,6 +636,8 @@ fun PlaInstallerApp(
                     }
                 }
             }
+            }
+            }
         }
     }
 }
@@ -628,8 +651,8 @@ private fun queryDisplayName(context: Context, uri: Uri): String? {
     } catch (_: Exception) { null }
 }
 
-/** Buka layar Debugging Nirkabel di Pengaturan (cadangan: Opsi Pengembang). */
-private fun openWirelessDebugSettings(context: Context) {
+/** Buka layar Debugging Nirkabel; false bila Pengaturan tidak bisa dibuka. */
+private fun openWirelessDebugSettings(context: Context): Boolean {
     val candidates = listOf(
         // Konstanta Settings.ACTION_WIRELESS_DEBUG_SETTINGS baru ada di API 35,
         // jadi pakai string aksi yang sama ("android.settings.WIRELESS_DEBUG_SETTINGS").
@@ -640,11 +663,11 @@ private fun openWirelessDebugSettings(context: Context) {
         try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
-            return
+            return true
         } catch (_: Exception) {
         }
     }
-    Toast.makeText(context, "Pengaturan tidak bisa dibuka", Toast.LENGTH_LONG).show()
+    return false
 }
 
 private fun formatSize(bytes: Long): String {
@@ -656,15 +679,24 @@ private fun formatSize(bytes: Long): String {
 }
 
 /** Pesan status singkat di bawah tindakan, warna dari token. */
+/**
+ * Pesan status: hasil penting diumumkan sopan lewat live region
+ * (Standar Akses PLA), bukan Toast. Pesan statis yang memang
+ * tinggal di layar memakai live = false supaya tidak mengoceh.
+ */
 @Composable
-private fun PlaMessage(text: String, isError: Boolean = false) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (isError) MaterialTheme.colorScheme.error
-        else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(vertical = PlaSpacing.s)
-    )
+private fun PlaMessage(text: String, isError: Boolean = false, live: Boolean = true) {
+    if (live) {
+        PlaLiveStatus(text, isError = isError)
+    } else {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (isError) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = PlaSpacing.s)
+        )
+    }
 }
 
 /** Baris izin: nama pendek, keterangan risiko bila berbahaya. */
@@ -715,7 +747,7 @@ private fun PermissionRow(p: PermissionInfo) {
 private fun PermissionSection(permissions: List<PermissionInfo>, dangerousCount: Int) {
     PlaSectionTitle("Izin (${permissions.size}, berbahaya $dangerousCount)")
     if (permissions.isEmpty()) {
-        PlaMessage("Tidak ada izin diminta")
+        PlaMessage("Tidak ada izin diminta", live = false)
     } else {
         // Izin berbahaya di atas, supaya yang penting terbaca dulu.
         val sorted = permissions.sortedByDescending { it.isDangerous }
@@ -759,20 +791,20 @@ private fun HomeScreen(
         )
         if (isAnalyzing) {
             Spacer(Modifier.height(PlaSpacing.m))
-            CircularProgressIndicator()
+            PlaLoading("Memeriksa APK")
         }
         error?.let { PlaMessage(it, isError = true) }
 
         PlaSectionTitle("Menu")
-        PlaMenuRow(PlaIcons.History, "Riwayat", "Pemeriksaan dan pemasangan lalu", onHistory)
+        PlaMenuRow(PlaIcons.History, "Riwayat", "Pemeriksaan dan pemasangan lalu", onClick = onHistory)
         PlaHairline()
-        PlaMenuRow(PlaIcons.Apps, "Aplikasi terpasang", "Versi, sumber, dan izin", onInstalled)
+        PlaMenuRow(PlaIcons.Apps, "Aplikasi terpasang", "Versi, sumber, dan izin", onClick = onInstalled)
         PlaHairline()
-        PlaMenuRow(PlaIcons.Plug, "Sambungan ADB", "Debugging nirkabel HP ini", onAdb)
+        PlaMenuRow(PlaIcons.Plug, "Sambungan ADB", "Debugging nirkabel HP ini", onClick = onAdb)
         PlaHairline()
-        PlaMenuRow(PlaIcons.Archive, "Bongkar APK", "Isi arsip APK", onBongkar)
+        PlaMenuRow(PlaIcons.Archive, "Bongkar APK", "Isi arsip APK", onClick = onBongkar)
         PlaHairline()
-        PlaMenuRow(PlaIcons.Help, "Bantuan", "Perlindungan dan arti warna", onHelp)
+        PlaMenuRow(PlaIcons.Help, "Bantuan", "Perlindungan dan arti warna", onClick = onHelp)
     }
 }
 
@@ -940,8 +972,7 @@ private fun BongkarScreen(
             PlaInfoRow("Berkas", "${report.fileName}, ${formatSize(report.fileSizeBytes)}")
             if (isLoading) {
                 Spacer(Modifier.height(PlaSpacing.m))
-                CircularProgressIndicator()
-                PlaMessage("Membaca isi APK")
+                PlaLoading("Membaca isi APK")
             }
             loadError?.let { PlaMessage(it, isError = true) }
             if (!isLoading && loadError == null) {
@@ -983,7 +1014,7 @@ private fun BongkarScreen(
                             )
                             Spacer(Modifier.height(PlaSpacing.s))
                             if (isLoadingDetail) {
-                                CircularProgressIndicator()
+                                PlaLoading("Membaca berkas")
                             } else {
                                 selectedDetail?.let {
                                     Text(
@@ -998,7 +1029,8 @@ private fun BongkarScreen(
                 }
                 PlaMessage(
                     if (query.isBlank()) "${filtered.size} berkas"
-                    else "${filtered.size} dari ${entries.size} berkas"
+                    else "${filtered.size} dari ${entries.size} berkas",
+                    live = false
                 )
                 if (filtered.isEmpty()) {
                     PlaEmptyState("Tidak ada berkas cocok")
@@ -1011,10 +1043,13 @@ private fun BongkarScreen(
                                     .fillMaxWidth()
                                     .heightIn(min = PlaSpacing.menuRow)
                                     .semantics(mergeDescendants = true) {
-                                        contentDescription = "${entry.name}, $subtitle"
+                                        contentDescription = entry.name
+                                        stateDescription = subtitle
                                         role = Role.Button
                                     }
-                                    .clickable { showEntry(entry) }
+                                    .clickable(
+                                        onClickLabel = "Lihat isi ${entry.name}"
+                                    ) { showEntry(entry) }
                                     .padding(vertical = PlaSpacing.s),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -1086,7 +1121,8 @@ private fun ReportScreen(
                     RiskLevel.AMAN -> "Lolos pemeriksaan keamanan"
                     RiskLevel.HATI_HATI -> "Baca alasan, lalu putuskan"
                     RiskLevel.BERISIKO -> "Jangan pasang bila sumber tidak dikenal"
-                }
+                },
+                announce = true
             )
 
             PlaSectionTitle("Skor risiko")
@@ -1175,7 +1211,7 @@ private fun ReportScreen(
         }
 
         if (needsExplicitConfirm && !confirmed) {
-            PlaMessage("Centang dulu untuk memasang")
+            PlaMessage("Centang dulu untuk memasang", live = false)
         }
         installMessage?.let { PlaMessage(it) }
         PlaPrimaryButton(
@@ -1239,11 +1275,17 @@ private fun HistoryScreen(
                                 .fillMaxWidth()
                                 .heightIn(min = PlaSpacing.menuRow)
                                 .semantics(mergeDescendants = true) {
-                                    contentDescription =
-                                        "${e.appName}, $subtitle, $date. Ketuk untuk detail."
+                                    contentDescription = e.appName
+                                    stateDescription = "$subtitle, $date"
                                     role = Role.Button
                                 }
-                                .clickable {
+                                .clickable(
+                                    onClickLabel = if (expandedIndex == index) {
+                                        "Tutup detail ${e.appName}"
+                                    } else {
+                                        "Lihat detail ${e.appName}"
+                                    }
+                                ) {
                                     expandedIndex = if (expandedIndex == index) -1 else index
                                 }
                                 .padding(vertical = PlaSpacing.s),
@@ -1326,22 +1368,23 @@ private fun InstalledScreen(
     apps: List<InstalledAppInfo>,
     isLoading: Boolean,
     error: String?,
+    message: String?,
     selected: InstalledAppInfo?,
     onSelect: (InstalledAppInfo) -> Unit,
     onRefresh: () -> Unit,
     onOpenApp: (InstalledAppInfo) -> Unit
 ) {
     if (selected != null) {
-        InstalledDetailScreen(app = selected, onOpenApp = onOpenApp)
+        InstalledDetailScreen(app = selected, message = message, onOpenApp = onOpenApp)
         return
     }
     Column(modifier = Modifier.fillMaxSize()) {
         if (isLoading) {
             Spacer(Modifier.height(PlaSpacing.m))
-            CircularProgressIndicator()
-            PlaMessage("Memuat aplikasi")
+            PlaLoading("Memuat aplikasi terpasang")
         }
         error?.let { PlaMessage(it, isError = true) }
+        message?.let { PlaMessage(it, isError = true) }
         if (!isLoading && error == null && apps.isEmpty()) {
             PlaEmptyState("Belum ada aplikasi pengguna")
         } else if (!isLoading && error == null) {
@@ -1349,7 +1392,8 @@ private fun InstalledScreen(
             PlaStatusBanner(
                 status = if (problemCount == 0) PlaStatus.HIJAU else PlaStatus.MERAH,
                 title = if (problemCount == 0) "Semua sehat" else "$problemCount perlu diperiksa",
-                message = "${apps.size} aplikasi pengguna"
+                message = "${apps.size} aplikasi pengguna",
+                announce = true
             )
             Spacer(Modifier.height(PlaSpacing.s))
             LazyColumn(modifier = Modifier.weight(1f)) {
@@ -1361,10 +1405,20 @@ private fun InstalledScreen(
                             .fillMaxWidth()
                             .heightIn(min = PlaSpacing.menuRow)
                             .semantics(mergeDescendants = true) {
-                                contentDescription = "${app.appName}, $subtitle, $statusWord"
+                                contentDescription = app.appName
+                                stateDescription = "$subtitle, $statusWord"
                                 role = Role.Button
+                                if (app.canLaunch) {
+                                    customActions = listOf(
+                                        CustomAccessibilityAction(
+                                            "Buka ${app.appName}"
+                                        ) { onOpenApp(app); true }
+                                    )
+                                }
                             }
-                            .clickable { onSelect(app) }
+                            .clickable(
+                                onClickLabel = "Lihat detail ${app.appName}"
+                            ) { onSelect(app) }
                             .padding(vertical = PlaSpacing.s),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1427,6 +1481,7 @@ private fun InstalledScreen(
 @Composable
 private fun InstalledDetailScreen(
     app: InstalledAppInfo,
+    message: String?,
     onOpenApp: (InstalledAppInfo) -> Unit
 ) {
     val fmt = remember { SimpleDateFormat("dd MMM yyyy HH:mm", Locale("id", "ID")) }
@@ -1490,6 +1545,7 @@ private fun InstalledDetailScreen(
             PermissionSection(app.permissions, app.dangerousCount)
             Spacer(Modifier.height(PlaSpacing.l))
         }
+        message?.let { PlaMessage(it, isError = true) }
         if (app.canLaunch) {
             PlaPrimaryButton(
                 "Buka aplikasi",
@@ -1573,42 +1629,47 @@ private fun AdbScreen(
             )
             if (isBusy) {
                 Spacer(Modifier.height(PlaSpacing.m))
-                CircularProgressIndicator()
+                PlaLoading("Proses ADB berjalan")
             }
             message?.let { PlaMessage(it) }
 
             PlaSectionTitle("Penyambungan")
             PlaMenuRow(
                 PlaIcons.Plug, "Buka Debugging Nirkabel", "Di Pengaturan HP",
-                guard(onOpenWirelessSettings)
+                onClickLabel = "Buka Debugging Nirkabel di Pengaturan",
+                onClick = guard(onOpenWirelessSettings)
             )
             PlaHairline()
             PlaMenuRow(
                 PlaIcons.Key, "Kolom kode di notifikasi", "Ketik tanpa keluar layar kode",
-                guard(onShowCodeNotification)
+                onClickLabel = "Tampilkan kolom kode di notifikasi",
+                onClick = guard(onShowCodeNotification)
             )
             PlaHairline()
             PlaMenuRow(
                 PlaIcons.Refresh, "Pasangkan di latar", "Lewat layanan latar",
-                guard(onStartPairingService)
+                onClickLabel = "Pasangkan ADB di latar",
+                onClick = guard(onStartPairingService)
             )
 
             PlaSectionTitle("Sambungan")
-            PlaMenuRow(PlaIcons.Check, "Sambungkan", "Ke ADB HP ini", guard(onConnect))
+            PlaMenuRow(PlaIcons.Check, "Sambungkan", "Ke ADB HP ini", onClickLabel = "Sambungkan ke ADB", onClick = guard(onConnect))
             PlaHairline()
-            PlaMenuRow(PlaIcons.Unlink, "Putuskan", "Putus sambungan ADB", guard(onDisconnect))
+            PlaMenuRow(PlaIcons.Unlink, "Putuskan", "Putus sambungan ADB", onClickLabel = "Putuskan sambungan ADB", onClick = guard(onDisconnect))
             PlaHairline()
-            PlaMenuRow(PlaIcons.Refresh, "Muat ulang status", null, guard(onRefresh))
+            PlaMenuRow(PlaIcons.Refresh, "Muat ulang status", null, onClickLabel = "Muat ulang status ADB", onClick = guard(onRefresh))
 
             PlaSectionTitle("Lainnya")
             PlaMenuRow(
                 PlaIcons.Key, "Beri izin secure", "WRITE_SECURE_SETTINGS",
-                guard(onGrantSecure)
+                onClickLabel = "Beri izin secure",
+                onClick = guard(onGrantSecure)
             )
             PlaHairline()
             PlaMenuRow(
                 PlaIcons.Plug, "Aktifkan debugging", "Nyalakan debugging nirkabel",
-                guard(onEnableWireless)
+                onClickLabel = "Aktifkan debugging nirkabel",
+                onClick = guard(onEnableWireless)
             )
             Spacer(Modifier.height(PlaSpacing.l))
         }
