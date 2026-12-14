@@ -123,3 +123,12 @@ dependencies {
     testImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("org.robolectric:robolectric:4.13")
 }
+
+// Uji JVM (Robolectric) tidak boleh memuat conscrypt versi Android
+// (pustaka native .so untuk HP) yang menimpa conscrypt JVM bawaan
+// Robolectric dan gagal dengan UnsatisfiedLinkError. APK produksi
+// tidak berubah: conscrypt-android tetap masuk aplikasi.
+configurations.matching { it.name == "debugUnitTestRuntimeClasspath" }
+    .configureEach {
+        exclude(group = "org.conscrypt", module = "conscrypt-android")
+    }
