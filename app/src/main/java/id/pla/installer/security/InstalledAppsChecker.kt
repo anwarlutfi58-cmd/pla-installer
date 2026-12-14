@@ -57,8 +57,15 @@ class InstalledAppsChecker(private val context: Context) {
     }
 
     private fun installedPackages(pm: PackageManager): List<PackageInfo> {
+        // SigningInfo baru ada di API 28; di bawahnya pakai
+        // GET_SIGNATURES lama supaya minSdk 26 tidak jatuh.
         val flags = PackageManager.GET_PERMISSIONS or
-            PackageManager.GET_SIGNING_CERTIFICATES or
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }) or
             PackageManager.GET_META_DATA
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(flags.toLong()))
@@ -69,8 +76,15 @@ class InstalledAppsChecker(private val context: Context) {
     }
 
     private fun packageInfo(pm: PackageManager, packageName: String): PackageInfo? {
+        // SigningInfo baru ada di API 28; di bawahnya pakai
+        // GET_SIGNATURES lama supaya minSdk 26 tidak jatuh.
         val flags = PackageManager.GET_PERMISSIONS or
-            PackageManager.GET_SIGNING_CERTIFICATES or
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }) or
             PackageManager.GET_META_DATA
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -204,7 +218,12 @@ class InstalledAppsChecker(private val context: Context) {
 
     private fun describeSigner(info: PackageInfo): String {
         return try {
-            val certs = info.signingInfo?.apkContentsSigners
+            val certs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.signingInfo?.apkContentsSigners
+            } else {
+                @Suppress("DEPRECATION")
+                info.signatures
+            }
             if (certs.isNullOrEmpty()) {
                 "Tidak tersedia / tidak diketahui"
             } else {
